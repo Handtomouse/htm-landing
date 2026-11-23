@@ -88,7 +88,9 @@
       "Branded Takeaway Bags",
       "Launch Poster with Custom Map",
       "Loyalty Cards",
-      "Golden Grove Olive Oil Packaging"
+      "Golden Grove Olive Oil Packaging",
+      "2026 Menu Rounds · Web, Print, Screens",
+      "City2Surf Campaign · Posters + Stories"
     ],
     "heroImg": "/work/swich/hero.webp",
     "typography": [
@@ -261,6 +263,38 @@
         "tags": [
           "PACKAGING",
           "BRAND"
+        ]
+      },
+      {
+        "src": "/work/swich/20.webp",
+        "cap": "Bondi dine-in menu · November 2026",
+        "tags": [
+          "MENU",
+          "PRINT"
+        ]
+      },
+      {
+        "src": "/work/swich/22.webp",
+        "cap": "Bondi in-store screen menu · November 2026",
+        "tags": [
+          "MENU",
+          "SCREEN"
+        ]
+      },
+      {
+        "src": "/work/swich/23.webp",
+        "cap": "Surry Hills in-store screen menu · November 2026",
+        "tags": [
+          "MENU",
+          "SCREEN"
+        ]
+      },
+      {
+        "src": "/work/swich/24.webp",
+        "cap": "City2Surf · A1 poster, August 2026",
+        "tags": [
+          "POSTER",
+          "CAMPAIGN"
         ]
       }
     ]
@@ -938,7 +972,8 @@
       "Elixir Jars",
       "Carob Bar Product Lineup",
       "Shipping Boxes",
-      "A-Frame Stand"
+      "A-Frame Stand",
+      "Carob Moons Bilingual Packaging (English + Arabic)"
     ],
     "heroImg": "/work/maplemoon/hero-drive.webp",
     "typography": [
@@ -1026,6 +1061,13 @@
         "tags": [
           "PACKAGING",
           "BRAND"
+        ]
+      },
+      {
+        "src": "/work/maplemoon/08.webp",
+        "cap": "Carob Moons four-pack · English and Arabic",
+        "tags": [
+          "PACKAGING"
         ]
       }
     ]
@@ -1883,7 +1925,8 @@
       "WCAG-graded Colour Tokens",
       "Brand-leak E2E Test Suite (180 tests)",
       "Business Cards (3 variants)",
-      "A-Frames + Car Magnets + Door-Hangers"
+      "A-Frames + Car Magnets + Door-Hangers",
+      "Mould Prevention Guide (A4, both brands)"
     ],
     "heroImg": "/work/pureairo/hero.webp",
     "typography": [
@@ -1993,6 +2036,36 @@
         "tags": [
           "BRAND",
           "SITE"
+        ]
+      },
+      {
+        "src": "/work/pureairo/11.webp",
+        "cap": "pureairo.com.au · live site",
+        "tags": [
+          "WEB"
+        ]
+      },
+      {
+        "src": "/work/pureairo/12.webp",
+        "cap": "EcoHealth Mould Services · live site, same codebase",
+        "tags": [
+          "WEB"
+        ]
+      },
+      {
+        "src": "/work/pureairo/13.webp",
+        "cap": "Mould prevention guide · Pureairo edition",
+        "tags": [
+          "PRINT",
+          "COLLATERAL"
+        ]
+      },
+      {
+        "src": "/work/pureairo/14.webp",
+        "cap": "Mould prevention guide · EcoHealth edition",
+        "tags": [
+          "PRINT",
+          "COLLATERAL"
         ]
       }
     ]
@@ -3415,6 +3488,113 @@
       {
         "src": "/work/verde/09.webp",
         "cap": "@verderemedy · profile grid"
+      }
+    ]
+  },
+  {
+    "k": "lewis",
+    "n": "20",
+    "t": "Lewis Continental Kitchen",
+    "o": "A catering website, a full-page Rosh Hashanah ad in the Australian Jewish News, and the launch email and labels for Lewis' ready meals.",
+    "m": [
+      [
+        "Year",
+        "2026"
+      ],
+      [
+        "Sector",
+        "Hospitality"
+      ],
+      [
+        "Role",
+        "Website + Print + Campaign"
+      ],
+      [
+        "Engagement",
+        "Direct"
+      ]
+    ],
+    "logo": "Lewis",
+    "deliverables": [
+      "Catering Website · lewiskosher.com",
+      "Rosh Hashanah Full-page Ad · Australian Jewish News",
+      "Ready-meals Launch Email",
+      "Meal Feature Cards (5)",
+      "Ready-meal Labels · Canberra Order"
+    ],
+    "heroImg": "/work/lewis/hero.webp",
+    "images": [
+      {
+        "src": "/work/lewis/01.webp",
+        "cap": "lewiskosher.com · catering website",
+        "tags": [
+          "WEB"
+        ],
+        "cls": "g-hero"
+      },
+      {
+        "src": "/work/lewis/02.webp",
+        "cap": "Rosh Hashanah · full-page ad, Australian Jewish News",
+        "tags": [
+          "PRINT",
+          "ADVERTISING"
+        ]
+      },
+      {
+        "src": "/work/lewis/03.webp",
+        "cap": "Ready-meals launch email",
+        "tags": [
+          "EMAIL",
+          "CAMPAIGN"
+        ]
+      },
+      {
+        "src": "/work/lewis/04.webp",
+        "cap": "Meal feature card · Beef Goulash",
+        "tags": [
+          "SOCIAL",
+          "CAMPAIGN"
+        ]
+      },
+      {
+        "src": "/work/lewis/05.webp",
+        "cap": "Meal feature card · Chickpea Tagine",
+        "tags": [
+          "SOCIAL",
+          "CAMPAIGN"
+        ]
+      },
+      {
+        "src": "/work/lewis/06.webp",
+        "cap": "Meal feature card · Butter Chicken",
+        "tags": [
+          "SOCIAL",
+          "CAMPAIGN"
+        ]
+      },
+      {
+        "src": "/work/lewis/07.webp",
+        "cap": "Meal feature card · Spaghetti Bolognese",
+        "tags": [
+          "SOCIAL",
+          "CAMPAIGN"
+        ]
+      },
+      {
+        "src": "/work/lewis/08.webp",
+        "cap": "Meal feature card · Mushroom Fettuccini",
+        "tags": [
+          "SOCIAL",
+          "CAMPAIGN"
+        ]
+      },
+      {
+        "src": "/work/lewis/09.webp",
+        "cap": "Ready-meal labels · Canberra order, fronts",
+        "tags": [
+          "LABEL",
+          "PACKAGING"
+        ]
       }
     ]
   }

@@ -1,5 +1,5 @@
 // app/work/page.tsx
-// Gallery route: lists all 19 cases.
+// Gallery route: lists all cases.
 // RENDER-01 + POLISH-04 (counter = cases.length, never hardcoded).
 // Per locked default #6: plain <img> tags (not next/image) for v1 visual fidelity.
 import { cases } from '@/lib/cases';
@@ -29,10 +29,10 @@ const galleryOgImage = `${BASE_URL}${galleryHeroSrc}`;
 
 export const metadata: Metadata = {
   title: 'Work | HandToMouse',
-  description: 'Selected studio work from HandToMouse: 19 cases across hospitality, sport, finance, retail, and motorsport.',
+  description: `Selected studio work from HandToMouse: ${cases.length} cases across hospitality, sport, finance, retail, and motorsport.`,
   openGraph: {
     title: 'Work | HandToMouse',
-    description: 'Selected studio work from HandToMouse: 19 cases across hospitality, sport, finance, retail, and motorsport.',
+    description: `Selected studio work from HandToMouse: ${cases.length} cases across hospitality, sport, finance, retail, and motorsport.`,
     images: [galleryOgImage],
     type: 'website',
     url: `${BASE_URL}/work`,
@@ -41,7 +41,7 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: 'Work | HandToMouse',
-    description: 'Selected studio work from HandToMouse: 19 cases across hospitality, sport, finance, retail, and motorsport.',
+    description: `Selected studio work from HandToMouse: ${cases.length} cases across hospitality, sport, finance, retail, and motorsport.`,
     images: [galleryOgImage],
   },
   alternates: { canonical: `${BASE_URL}/work` },
