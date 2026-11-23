@@ -22,6 +22,7 @@ export type Case = {
   heroImg: string;      // rewritten to /work/<slug>/...
   typography?: string[][];  // each entry: [role, fontDescription]
   images?: Image[];
+  fresh?: string;       // e.g. "2026": small tag on the /work grid tile
 };
 
 export const cases: Case[] = casesData as Case[];

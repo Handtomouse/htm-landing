@@ -297,7 +297,8 @@
           "CAMPAIGN"
         ]
       }
-    ]
+    ],
+    "fresh": "2026"
   },
   {
     "k": "fishbowl",
@@ -1070,7 +1071,8 @@
           "PACKAGING"
         ]
       }
-    ]
+    ],
+    "fresh": "2026"
   },
   {
     "k": "ferrari",
@@ -2064,7 +2066,8 @@
           "COLLATERAL"
         ]
       }
-    ]
+    ],
+    "fresh": "2026"
   },
   {
     "k": "allianz",
@@ -3530,6 +3533,13 @@
         "cls": "g-hero"
       },
       {
+        "src": "/work/lewis/10.webp",
+        "cap": "lewiskosher.com · ready meals page",
+        "tags": [
+          "WEB"
+        ]
+      },
+      {
         "src": "/work/lewis/02.webp",
         "cap": "Rosh Hashanah · full-page ad, Australian Jewish News",
         "tags": [
@@ -3593,6 +3603,7 @@
           "PACKAGING"
         ]
       }
-    ]
+    ],
+    "fresh": "2026"
   }
 ]

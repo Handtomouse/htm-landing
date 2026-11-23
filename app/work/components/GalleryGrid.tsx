@@ -29,6 +29,7 @@ export default function GalleryGrid({ cases }: GalleryGridProps) {
           >
             {/* Real img instead of background-image so below-fold heroes lazy-load */}
             <div className="thumb" aria-hidden="true">
+              {c.fresh && <span className="tile-fresh">{c.fresh}</span>}
               {c.heroImg && (
                 <img src={c.heroImg} alt="" loading="lazy" decoding="async" width={800} height={800} />
               )}
