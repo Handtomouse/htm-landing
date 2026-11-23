@@ -82,7 +82,7 @@ export default function WorkPage() {
         <span className="eyebrow">HTM · Selected Work · 2020 to present</span>
         {/* Countless wording: the canonical said Seventeen, the port said Nineteen;
             the caseref line below already carries the live count via cases.length */}
-        <h2>Real <em>brands</em>. Built end-to-end.</h2>
+        <h2>Real <em>Brands</em>. Not boring</h2>
         <p>Each one starts on the shelf, in the page, or on the street. Click any tile to step into the full case file.</p>
         <p className="caseref">
           {/* POLISH-04: source of truth is cases.length, never a string literal */}
