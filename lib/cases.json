@@ -1924,7 +1924,7 @@
       "A-Frames + Car Magnets + Door-Hangers",
       "Mould Prevention Guide (A4, both brands)"
     ],
-    "heroImg": "/work/pureairo/hero.webp",
+    "heroImg": "/work/pureairo/hero-mark.webp",
     "typography": [
       [
         "Display",
@@ -1949,9 +1949,18 @@
     ],
     "images": [
       {
+        "src": "/work/pureairo/04.webp",
+        "cap": "Pureairo logo + tagline lockup",
+        "desc": "Stacked logo + tagline lockup. Used wherever the brand introduces itself without context: vehicle wraps, supplier-form letterheads, signature blocks.",
+        "tags": [
+          "BRAND",
+          "LOCKUP"
+        ],
+        "cls": "g-hero"
+      },
+      {
         "src": "/work/pureairo/01.webp",
         "cap": "Sydney's Mould & Air Quality Specialists · brand hero",
-        "cls": "g-hero",
         "desc": "Pureairo brand cover, the canonical Google Business Profile + OG share card. Russell-approved Option D green locks the regional positioning at the top of the funnel.",
         "tags": [
           "HERO",
@@ -2014,15 +2023,6 @@
           "SERVICE",
           "SITE",
           "REMEDIATION"
-        ]
-      },
-      {
-        "src": "/work/pureairo/04.webp",
-        "cap": "Pureairo logo + tagline lockup",
-        "desc": "Stacked logo + tagline lockup. Used wherever the brand introduces itself without context: vehicle wraps, supplier-form letterheads, signature blocks.",
-        "tags": [
-          "BRAND",
-          "LOCKUP"
         ]
       },
       {
