@@ -84,6 +84,14 @@ export default function WorkPage() {
             the caseref line below already carries the live count via cases.length */}
         <h2>Real <em>brands</em>. Built end-to-end.</h2>
         <p>Each one starts on the shelf, in the page, or on the street. Click any tile to step into the full case file.</p>
+        <a
+          className="cta cta-primary"
+          href="/NateDon_Portfolio_2025.pdf"
+          download
+          style={{ alignSelf: 'flex-start' }}
+        >
+          <span>Download portfolio (PDF)</span>
+        </a>
         <p className="caseref">
           {/* POLISH-04: source of truth is cases.length, never a string literal */}
           {cases.length} cases &middot; 2020 to present
