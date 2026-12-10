@@ -1,0 +1,10 @@
+/* PROPOSAL (htm-work-proposal): static client logo wall for /about */
+.htm-portfolio .logowall { list-style: none; display: grid; grid-template-columns: repeat(6, 1fr); border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
+.htm-portfolio .logowall li { aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 0; }
+.htm-portfolio .logowall img { max-width: 70%; max-height: 52%; width: auto; height: auto; object-fit: contain; opacity: 0.45; transition: opacity var(--anim-fast); }
+.htm-portfolio .logowall li:hover img { opacity: 1; }
+.htm-portfolio .lw-label { font-family: var(--font-mono); color: var(--amber); font-size: 16px; letter-spacing: 2px; margin-bottom: 14px; }
+.htm-portfolio .lw-eyebrow { display: inline-flex; align-items: center; gap: var(--space-xs); font-family: var(--font-mono); font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--amber); margin-bottom: var(--space-sm); }
+.htm-portfolio .lw-eyebrow::before { content: ''; width: 26px; height: 1px; background: var(--amber); display: inline-block; }
+.htm-portfolio .lw-names { margin-top: var(--space-md); font-family: var(--font-sans); font-weight: 300; font-size: 16px; line-height: 1.7; color: var(--mute); text-transform: capitalize; }
+@media (max-width: 760px) { .htm-portfolio .logowall { grid-template-columns: repeat(3, 1fr); } }

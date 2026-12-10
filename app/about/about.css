@@ -1,0 +1,35 @@
+/* PROPOSAL (htm-work-proposal): /about in the /work BB-OS language */
+.htm-portfolio .about-x { max-width: 1280px; margin: 0 auto; padding: var(--space-2xl) var(--space-md) var(--space-xl); min-height: 100vh; }
+.htm-portfolio .about-head { display: flex; flex-direction: column; gap: var(--space-sm); margin-bottom: var(--space-xl); }
+.htm-portfolio .about-head .eyebrow { font-family: var(--font-mono); font-size: 13px; color: var(--mute); letter-spacing: 2px; text-transform: uppercase; display: inline-flex; align-items: center; gap: var(--space-xs); }
+.htm-portfolio .about-head .eyebrow::before { content: ''; display: inline-block; width: 26px; height: 1px; background: var(--amber) }
+.htm-portfolio .about-head h1 { font-family: var(--font-sans); font-weight: 200; font-size: clamp(48px, 5.5vw, 88px); line-height: 1; letter-spacing: -2px; color: var(--ink-strong); }
+.htm-portfolio .about-head h1 em { font-family: var(--font-display); font-style: italic; font-weight: 200; letter-spacing: 0; color: var(--amber); }
+.htm-portfolio .about-lede { font-family: var(--font-sans); font-weight: 300; font-size: clamp(17px, 1.4vw, 22px); color: var(--ink); line-height: 1.55; max-width: 52ch; border-left: 2px solid var(--amber); padding-left: var(--space-sm); }
+.htm-portfolio .about-grid { display: grid; grid-template-columns: minmax(240px, 380px) 1fr; gap: var(--space-xl); align-items: start; }
+.htm-portfolio .about-photo { border: 1px solid var(--border); background: #000; }
+.htm-portfolio .about-photo img { display: block; width: 100%; height: auto; }
+.htm-portfolio .about-photo figcaption { font-family: var(--font-mono); font-size: 12px; letter-spacing: 1.4px; color: var(--mute-2); padding: 10px 14px; border-top: 1px solid var(--border); }
+.htm-portfolio .about-body { display: flex; flex-direction: column; gap: var(--space-lg); }
+.htm-portfolio .about-label { display: block; font-family: var(--font-mono); font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--amber); margin-bottom: var(--space-xs); }
+.htm-portfolio .about-list { list-style: none; border-top: 1px solid var(--border); }
+.htm-portfolio .about-list li { font-family: var(--font-sans); font-weight: 400; font-size: 22px; color: var(--ink-strong); padding: 10px 0; border-bottom: 1px solid var(--border); }
+.htm-portfolio .about-list li::before { content: '\2192'; color: var(--amber); font-family: var(--font-mono); margin-right: 12px; }
+.htm-portfolio .about-clients { font-family: var(--font-sans); font-weight: 300; font-size: 17px; line-height: 1.7; color: var(--mute); max-width: 64ch; }
+.htm-portfolio .about-mail { font-family: var(--font-sans); font-weight: 200; font-size: clamp(28px, 3vw, 44px); color: var(--ink-strong); text-decoration: none; letter-spacing: -1px; }
+.htm-portfolio .about-mail:hover { color: var(--amber); }
+.htm-portfolio .about-ctas { display: flex; gap: var(--space-sm); flex-wrap: wrap; margin-top: var(--space-sm); }
+.htm-portfolio .about-btn { font-family: var(--font-mono); font-size: 14px; letter-spacing: 1.6px; text-transform: uppercase; color: var(--ink); border: 1px solid var(--border-strong); padding: 12px 18px; text-decoration: none; transition: all var(--anim-fast); }
+.htm-portfolio .about-btn.primary { color: #000; background: var(--amber); border-color: var(--amber); }
+.htm-portfolio .about-btn:hover { border-color: var(--amber); color: var(--amber); background: var(--amber-bg); }
+.htm-portfolio .about-btn.primary:hover { color: #000; background: var(--amber); }
+@media (max-width: 760px) { .htm-portfolio .about-grid { grid-template-columns: 1fr; } .htm-portfolio .about-photo { max-width: 320px; } }
+/* Client logo wall (static 6-across grid, DECISIONS #45) + testimonials (#34) */
+.htm-portfolio .about-wall { margin-top: var(--space-xl); }
+.htm-portfolio .about-wall .logowall li { flex: none; }
+.htm-portfolio .about-quotes { margin-top: var(--space-xl); }
+.htm-portfolio .about-quote-grid { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
+.htm-portfolio .about-quote { margin: 0; padding: var(--space-md); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-sm); }
+.htm-portfolio .about-quote blockquote { margin: 0; font-family: var(--font-sans); font-weight: 300; font-size: 18px; line-height: 1.55; color: var(--ink); }
+.htm-portfolio .about-quote figcaption { font-family: var(--font-mono); font-size: 12px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--mute-2); }
+@media (max-width: 900px) { .htm-portfolio .about-quote-grid { grid-template-columns: 1fr; } }

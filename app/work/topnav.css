@@ -1,0 +1,32 @@
+/* PROPOSAL (htm-work-proposal): top menu, three looks under review */
+.htm-portfolio .topnav { display: flex; align-items: center; gap: var(--space-lg); padding: 14px var(--space-md); border-bottom: 1px solid var(--border); background: rgba(0,0,0,0.92); }
+.htm-portfolio .topnav ul { display: flex; gap: var(--space-md); list-style: none; margin-left: auto; }
+.htm-portfolio .topnav a { text-decoration: none; color: var(--ink); transition: color var(--anim-fast); }
+.htm-portfolio .topnav a:hover, .htm-portfolio .topnav a.is-active { color: var(--amber); }
+.htm-portfolio .topnav-home { display: inline-flex; align-items: center; gap: 10px; }
+
+/* mono */
+.htm-portfolio .topnav-mono, .htm-portfolio .topnav-mono a { font-family: var(--font-mono); font-size: 18px; letter-spacing: 2px; text-transform: uppercase; }
+.htm-portfolio .topnav-mono ul li + li::before { content: '/'; color: var(--mute-2); margin-right: var(--space-md); }
+.htm-portfolio .topnav-mono ul { gap: var(--space-md); }
+.htm-portfolio .topnav-status { font-family: var(--font-mono); font-size: 14px; letter-spacing: 1.4px; color: var(--mute); display: inline-flex; align-items: center; gap: 8px; text-transform: uppercase; }
+.htm-portfolio .topnav-status i { width: 7px; height: 7px; background: var(--amber); box-shadow: 0 0 6px rgba(247,168,53,0.6); display: inline-block; }
+
+/* serif */
+.htm-portfolio .topnav-serif .topnav-wordmark { height: 22px; width: auto; display: block; }
+.htm-portfolio .topnav-serif a { font-family: var(--font-sans); font-weight: 400; font-size: 15px; letter-spacing: 0.2px; }
+
+/* hand */
+.htm-portfolio .topnav-handimg { height: 22px; width: auto; display: block; image-rendering: pixelated; }
+.htm-portfolio .topnav-hand .topnav-home span { font-family: var(--font-mono); font-size: 18px; letter-spacing: 2px; text-transform: uppercase; color: var(--ink-strong); }
+.htm-portfolio .topnav-hand ul a { font-family: var(--font-mono); font-size: 18px; letter-spacing: 2px; text-transform: uppercase; }
+
+/* tap targets + small screens (CRIT_about #1, #2) */
+.htm-portfolio .topnav a { display: inline-flex; align-items: center; min-height: 44px; }
+@media (max-width: 760px) {
+  .htm-portfolio .topnav { flex-wrap: wrap; row-gap: 0; gap: var(--space-sm); padding: 6px var(--space-sm); }
+  .htm-portfolio .topnav-mono, .htm-portfolio .topnav-mono a { font-size: 15px; letter-spacing: 1.4px; }
+  .htm-portfolio .topnav-mono ul { gap: var(--space-sm); }
+  .htm-portfolio .topnav-mono ul li + li::before { margin-right: var(--space-sm); }
+  .htm-portfolio .topnav-status { order: 3; flex-basis: 100%; font-size: 12px; padding-bottom: 8px; }
+}
