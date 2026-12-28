@@ -2,6 +2,10 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 
+const CONTACT_ADDRESS = 'hello@handtomouse.org'
+const UNCONFIRMED = 'We couldn’t confirm your message was sent.'
+const REQUEST_LIMIT_MS = 12000 // Allow time for the server’s 8s deadline and the response body.
+
 interface ContactModalProps {
   isOpen: boolean
   onClose: () => void
@@ -14,13 +18,15 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
   const [message, setMessage] = useState('')
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
   const [statusMessage, setStatusMessage] = useState('')
+  const [draftLoaded, setDraftLoaded] = useState(false)
   const [charCount, setCharCount] = useState(0)
   const [formStartTime, setFormStartTime] = useState<number | null>(null)
   const [isMobile, setIsMobile] = useState(false)
   const [isAnimating, setIsAnimating] = useState(false)
   const [viewportHeight, setViewportHeight] = useState('100dvh')
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const submitting = useRef(false)
   const [consent, setConsent] = useState(false)
+  const statusRef = useRef<HTMLDivElement>(null)
 
   // Error states for real-time validation
   const [errors, setErrors] = useState({
@@ -134,19 +140,25 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
     // Save the previously focused element
     previousFocusRef.current = document.activeElement as HTMLElement
 
-    const focusableElements = modalRef.current.querySelectorAll<HTMLElement>(
-      'button, input, textarea, [tabindex]:not([tabindex="-1"])'
-    )
-    const firstElement = focusableElements[0]
-    const lastElement = focusableElements[focusableElements.length - 1]
+    // Read at each key press: the Send button switches between disabled and enabled.
+    const getFocusable = () => Array.from(modalRef.current?.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled])'
+    ) ?? [])
 
     // Focus first element on open
-    setTimeout(() => firstElement?.focus(), 100)
+    getFocusable()[0]?.focus()
 
     const trapFocus = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return
+      const focusable = getFocusable()
+      const firstElement = focusable[0]
+      const lastElement = focusable[focusable.length - 1]
 
-      if (e.shiftKey && document.activeElement === firstElement) {
+      if (!modalRef.current?.contains(document.activeElement)) {
+        e.preventDefault()
+        const target = e.shiftKey ? lastElement : firstElement
+        target?.focus()
+      } else if (e.shiftKey && document.activeElement === firstElement) {
         e.preventDefault()
         lastElement?.focus()
       } else if (!e.shiftKey && document.activeElement === lastElement) {
@@ -159,39 +171,51 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
     return () => {
       document.removeEventListener('keydown', trapFocus)
       // Restore focus when modal closes
-      if (previousFocusRef.current && !isOpen) {
-        previousFocusRef.current.focus()
-      }
+      previousFocusRef.current?.focus()
     }
   }, [isOpen])
 
-  // Session storage draft saving
+  // Capture the opener above before focusing a result, including on a reopened draft.
   useEffect(() => {
-    if (isOpen && (name || email || subject || message)) {
-      sessionStorage.setItem('contactDraft', JSON.stringify({ name, email, subject, message }))
+    if (isOpen && statusMessage) {
+      statusRef.current?.focus({ preventScroll: true })
+      statusRef.current?.scrollIntoView({ block: 'nearest' })
     }
-  }, [name, email, subject, message, isOpen])
+  }, [isOpen, statusMessage])
 
-  // Load draft on mount
+  // Wait until restoration finishes before persisting a deliberately empty form.
   useEffect(() => {
-    if (isOpen) {
-      try {
-        const draft = sessionStorage.getItem('contactDraft')
-        if (draft) {
-          const { name: draftName, email: draftEmail, subject: draftSubject, message: draftMessage } = JSON.parse(draft)
-          if (!name) setName(draftName || '')
-          if (!email) setEmail(draftEmail || '')
-          if (!subject) setSubject(draftSubject || '')
-          if (!message) {
-            setMessage(draftMessage || '')
-            setCharCount((draftMessage || '').length)
-          }
+    if (!isOpen || draftLoaded) return
+    try {
+      const saved = sessionStorage.getItem('contactDraft')
+      if (saved) {
+        const draft = JSON.parse(saved)
+        if (typeof draft?.name === 'string') setName(draft.name)
+        if (typeof draft?.email === 'string') setEmail(draft.email)
+        if (typeof draft?.subject === 'string') setSubject(draft.subject)
+        if (typeof draft?.message === 'string') {
+          setMessage(draft.message)
+          setCharCount(draft.message.length)
         }
-      } catch (e) {
-        // Ignore parse errors
       }
+    } catch {
+      // A missing or unreadable draft must not block a new enquiry.
     }
-  }, [isOpen])
+    setDraftLoaded(true)
+  }, [isOpen, draftLoaded])
+
+  useEffect(() => {
+    if (!isOpen || !draftLoaded || status === 'success') return
+    try {
+      if (name || email || subject || message) {
+        sessionStorage.setItem('contactDraft', JSON.stringify({ name, email, subject, message }))
+      } else {
+        sessionStorage.removeItem('contactDraft')
+      }
+    } catch {
+      // Storage can be blocked. Keep the editable draft in this component.
+    }
+  }, [name, email, subject, message, isOpen, status, draftLoaded])
 
   const handleMessageChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const text = e.target.value
@@ -204,18 +228,22 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
     }
   }
 
-  // Network retry mechanism
-  const handleSubmitWithRetry = async (e: React.FormEvent, retryCount = 0): Promise<void> => {
+  // A lost response can follow an accepted send. Never replay the POST automatically.
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (isSubmitting) return
+    if (!isFormValid || submitting.current) return
 
-    setIsSubmitting(true)
+    submitting.current = true
     setStatus('loading')
     setStatusMessage('')
+    const controller = new AbortController()
+    const deadline = setTimeout(() => controller.abort(), REQUEST_LIMIT_MS)
 
     try {
       const response = await fetch('/api/contact', {
         method: 'POST',
+        signal: controller.signal,
+        redirect: 'error',
         headers: {
           'Content-Type': 'application/json',
         },
@@ -225,18 +253,25 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
           subject: subject.trim(),
           message: message.trim(),
           timestamp: formStartTime,
+          elapsedMs: formStartTime === null ? 0 : Date.now() - formStartTime,
           consent: consent
         }),
       })
 
       const data = await response.json()
-
-      if (response.ok) {
+      if (response.ok && data?.success === true) {
         setStatus('success')
-        setStatusMessage(data.message || 'Thanks! We\'ll get back to you soon.')
-        sessionStorage.removeItem('contactDraft')
+        setStatusMessage(typeof data.message === 'string' && data.message.trim()
+          ? data.message
+          : "Thanks! We'll get back to you soon.")
+        try {
+          sessionStorage.removeItem('contactDraft')
+        } catch {
+          // Storage errors cannot turn a confirmed send into a failed one.
+        }
         // Don't clear form immediately - let user see what they sent
         setTimeout(() => {
+          submitting.current = false
           setName('')
           setEmail('')
           setSubject('')
@@ -248,28 +283,31 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
           setFormStartTime(null)
           onClose()
         }, 3000)
-      } else {
-        setStatus('error')
-        setStatusMessage(data.error || 'Something went wrong. Please try again.')
+        return
       }
-    } catch (error) {
-      // Network error - retry up to 2 times
-      if (retryCount < 2) {
-        await new Promise(r => setTimeout(r, 1000))
-        return handleSubmitWithRetry(e, retryCount + 1)
-      }
-      setStatus('error')
-      setStatusMessage('Network error. Please check your connection and try again.')
+      const knownError = !response.ok && typeof data?.error === 'string' && data.error.trim()
+      setStatusMessage(knownError ? data.error : UNCONFIRMED)
+    } catch {
+      // Includes timeouts, an interrupted body and a 200 that isn't JSON.
+      setStatusMessage(UNCONFIRMED)
     } finally {
-      setIsSubmitting(false)
+      clearTimeout(deadline)
     }
-  }
-
-  const handleSubmit = (e: React.FormEvent) => {
-    handleSubmitWithRetry(e, 0)
+    submitting.current = false
+    setStatus('error')
   }
 
   if (!isOpen) return null
+
+  let emailInstead = 'mailto:' + CONTACT_ADDRESS
+  if (status === 'error') {
+    try {
+      const body = [message, '', name, email].join('\n').replace(/\r?\n/g, '\r\n')
+      emailInstead += '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body)
+    } catch {
+      // A partial Unicode character should never prevent access to the address.
+    }
+  }
 
   const isFormValid =
     name.trim().length >= 2 &&
@@ -307,6 +345,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
     >
       <div
         ref={modalRef}
+        className="contact-panel"
         onClick={(e) => e.stopPropagation()}
         style={{
           backgroundColor: 'rgba(11, 11, 11, 0.6)',
@@ -316,7 +355,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
           padding: isMobile ? 'var(--grid-2x)' : 'clamp(var(--grid-2x), 2vh, var(--grid-3x))',
           maxWidth: 'min(600px, calc(100vw - var(--grid-4x)))',
           width: '100%',
-          maxHeight: viewportHeight,
+          maxHeight: '100%',
           overflowY: 'auto',
           boxShadow: '0 0 60px rgba(247, 168, 53, 0.15), inset 0 1px 0 rgba(247, 168, 53, 0.1)',
           position: 'relative',
@@ -365,17 +404,27 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
 
         {/* Description */}
         <p
+          className="contact-intro"
           style={{
             fontFamily: 'var(--font-body)',
             fontSize: 'clamp(14px, 3vw, 16px)',
             color: 'var(--muted)',
             marginBottom: isMobile ? 'var(--grid-unit)' : 'var(--grid-2x)',
             textAlign: 'center',
-            lineHeight: 1.6,
-            display: isMobile ? 'none' : 'block'
+            lineHeight: 1.6
           }}
         >
           Have a project in mind? Let's talk.
+        </p>
+
+        {/* The plain address, for anyone who would rather not use a form */}
+        <p style={{ fontFamily: 'var(--font-body)', fontSize: '16px', textAlign: 'center', marginBottom: 'var(--grid-unit)' }}>
+          <a
+            href={'mailto:' + CONTACT_ADDRESS}
+            style={{ color: 'var(--ink)', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', minHeight: '44px' }}
+          >
+            {CONTACT_ADDRESS}
+          </a>
         </p>
 
         {/* Form */}
@@ -708,7 +757,11 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
               fontSize: 'clamp(14px, 3vw, 16px)',
               textTransform: 'uppercase',
               letterSpacing: '0.1em',
-              color: status === 'success' ? 'var(--status-success)' : 'var(--ink)',
+              color: status === 'success'
+                ? 'var(--status-success)'
+                : !isFormValid || status === 'loading'
+                ? 'var(--ink)'
+                : 'var(--bg)',
               background: status === 'success'
                 ? 'rgba(76, 175, 80, 0.1)'
                 : !isFormValid || status === 'loading'
@@ -752,7 +805,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
 
           {/* Status Message with ARIA Live Region */}
           {statusMessage && (
-            <div role="status" aria-live="polite" aria-atomic="true">
+            <div ref={statusRef} tabIndex={-1} role="status" aria-live="polite" aria-atomic="true">
               <p
                 style={{
                   fontFamily: 'var(--font-body)',
@@ -762,14 +815,40 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
                   textAlign: 'center'
                 }}
               >
-                {statusMessage}
+                {statusMessage}{status === 'error' && ' Your draft is still here.'}
               </p>
+              {status === 'error' && (
+                <p style={{ textAlign: 'center' }}>
+                  <a
+                    href={emailInstead}
+                    style={{ fontFamily: 'var(--font-body)', fontSize: '16px', color: 'var(--ink)', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', minHeight: '44px' }}
+                  >
+                    {emailInstead.includes('?') ? 'Email this draft instead' : CONTACT_ADDRESS}
+                  </a>
+                </p>
+              )}
             </div>
           )}
         </form>
 
         {/* CSS Animations */}
         <style jsx>{`
+          /* Keep Send reachable when the address adds a line on shorter screens. */
+          @media (min-width: 421px) {
+            .contact-panel {
+              --grid-2x: clamp(8px, calc(4vh - 24px), 16px);
+            }
+          }
+          @media (max-width: 639px), (max-height: 900px) {
+            .contact-intro {
+              display: none;
+            }
+          }
+          @media (min-width: 640px) and (max-height: 900px) {
+            textarea {
+              height: 100px;
+            }
+          }
           @keyframes spin {
             to {
               transform: rotate(360deg);

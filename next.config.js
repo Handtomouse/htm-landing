@@ -50,6 +50,12 @@ const nextConfig = {
 
   async redirects() {
     return [
+      // Keep direct contact links pointing to the existing enquiry details.
+      {
+        source: '/contact',
+        destination: '/about#contact',
+        permanent: false,
+      },
       // Old Squarespace pages redirect to new site
       {
         source: '/portfolio-1',

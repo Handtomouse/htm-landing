@@ -9,6 +9,10 @@ validateEnv()
 // Initialize Resend only if API key is available
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null
 
+const NOT_SENT = 'Your message didn’t send.'
+const UNCONFIRMED = 'We couldn’t confirm your message was sent.'
+const SEND_LIMIT_MS = 8000
+
 // Request body interface
 interface ContactFormData {
   name: string
@@ -16,7 +20,8 @@ interface ContactFormData {
   subject: string
   message: string
   website?: string // Honeypot field
-  timestamp?: number // Bot detection
+  timestamp?: number // Older forms send only the opening timestamp
+  elapsedMs?: number
 }
 
 // Rate limiting: Simple in-memory store (resets on server restart)
@@ -32,6 +37,10 @@ function checkHoneypot(body: ContactFormData): boolean {
 
 // Timestamp check (reject submissions completed in < 2 seconds)
 function checkTimestamp(body: ContactFormData): boolean {
+  // Measure both ends on the same clock. Keep timestamp support for older clients.
+  if (body.elapsedMs !== undefined) {
+    return Number.isFinite(body.elapsedMs) && body.elapsedMs >= 2000
+  }
   if (!body.timestamp) return true // Allow if no timestamp
   const submissionTime = Date.now() - body.timestamp
   return submissionTime >= 2000 // Must take at least 2 seconds
@@ -81,7 +90,7 @@ export async function POST(request: NextRequest) {
     // Timestamp check (bot prevention)
     if (!checkTimestamp(body)) {
       return NextResponse.json(
-        { error: 'Invalid submission' },
+        { error: 'Please wait a moment and try again.' },
         { status: 400 }
       )
     }
@@ -143,64 +152,57 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // If Resend API key is configured, send email
-    if (resend) {
-      try {
-        await resend.emails.send({
-          from: 'HandToMouse Contact Form <onboarding@resend.dev>',
-          to: process.env.NOTIFICATION_EMAIL || 'hello@handtomouse.org',
-          replyTo: email,
-          subject: `📬 Contact Form: ${escapeHtml(subject)}`,
-          html: `
-            <h2>New contact form submission from HandToMouse landing page</h2>
-            <p><strong>Name:</strong> ${escapeHtml(name)}</p>
-            <p><strong>Email:</strong> ${escapeHtml(email)}</p>
-            <p><strong>Subject:</strong> ${escapeHtml(subject)}</p>
-            <p><strong>Message:</strong></p>
-            <p style="white-space: pre-wrap; background: #f5f5f5; padding: 16px; border-left: 4px solid #F7A835;">${escapeHtml(message)}</p>
-            <hr />
-            <p style="color: #666; font-size: 12px;">
-              <strong>Timestamp:</strong> ${new Date().toISOString()}<br />
-              <strong>IP:</strong> ${escapeHtml(ip)}
-            </p>
-          `,
-        })
-
-        return NextResponse.json(
-          { success: true, message: 'Thanks for reaching out! We\'ll get back to you soon.' },
-          { status: 200 }
-        )
-      } catch (error: unknown) {
-        if (process.env.NODE_ENV === 'development') {
-          console.error('Resend error:', error)
-        }
-        // Fall through to simple logging if Resend fails
-      }
+    if (!resend) {
+      return NextResponse.json({ error: NOT_SENT }, { status: 503 })
     }
 
-    // Fallback: Simple logging (if Resend not configured)
-    if (process.env.NODE_ENV === 'development') {
-      console.log('[CONTACT FORM]', {
-        name,
-        email,
-        subject,
-        message,
-        timestamp: new Date().toISOString(),
-        ip,
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      // The SDK returns { data, error }: it does not throw when a send is refused.
+      const sending = resend.emails.send({
+        from: 'HandToMouse Contact Form <onboarding@resend.dev>',
+        to: process.env.NOTIFICATION_EMAIL || 'hello@handtomouse.org',
+        replyTo: email,
+        subject: `📬 Contact Form: ${escapeHtml(subject)}`,
+        html: `
+          <h2>New contact form submission from HandToMouse landing page</h2>
+          <p><strong>Name:</strong> ${escapeHtml(name)}</p>
+          <p><strong>Email:</strong> ${escapeHtml(email)}</p>
+          <p><strong>Subject:</strong> ${escapeHtml(subject)}</p>
+          <p><strong>Message:</strong></p>
+          <p style="white-space: pre-wrap; background: #f5f5f5; padding: 16px; border-left: 4px solid #F7A835;">${escapeHtml(message)}</p>
+          <hr />
+          <p style="color: #666; font-size: 12px;">
+            <strong>Timestamp:</strong> ${new Date().toISOString()}<br />
+            <strong>IP:</strong> ${escapeHtml(ip)}
+          </p>
+        `,
       })
-    }
+      const timeout = new Promise<null>(resolve => {
+        timer = setTimeout(() => resolve(null), SEND_LIMIT_MS)
+      })
+      const result = await Promise.race([sending, timeout])
+      if (result === null) {
+        return NextResponse.json({ error: UNCONFIRMED }, { status: 504 })
+      }
 
-    return NextResponse.json(
-      { success: true, message: 'Thanks for reaching out! We\'ll get back to you soon.' },
-      { status: 200 }
-    )
-  } catch (error) {
-    if (process.env.NODE_ENV === 'development') {
-      console.error('Contact form error:', error)
+      // Require the provider's acceptance ID. An empty or malformed reply proves nothing.
+      if (result.error || typeof result.data?.id !== 'string' || !result.data.id.trim()) {
+        const code = result.error?.statusCode
+        const refused = code != null && code >= 400 && code < 500
+        return NextResponse.json({ error: refused ? NOT_SENT : UNCONFIRMED }, { status: 502 })
+      }
+
+      return NextResponse.json(
+        { success: true, message: 'Thanks for reaching out! We\'ll get back to you soon.' },
+        { status: 200 }
+      )
+    } catch {
+      return NextResponse.json({ error: UNCONFIRMED }, { status: 502 })
+    } finally {
+      clearTimeout(timer)
     }
-    return NextResponse.json(
-      { error: 'Something went wrong. Please try again.' },
-      { status: 500 }
-    )
+  } catch {
+    return NextResponse.json({ error: UNCONFIRMED }, { status: 500 })
   }
 }
