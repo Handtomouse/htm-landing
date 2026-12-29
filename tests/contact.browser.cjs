@@ -272,6 +272,7 @@ async function state() {
 
 async function attempt(mode, code, calls, blocked = false) {
   const before = attempts.length
+  const prevUncertain = (await state()).stored?.mayHaveSent === true
   const prev = await page.evaluate(m=>{
     window.testMode=m
     const n=window.testSubmits
@@ -306,7 +307,15 @@ async function attempt(mode, code, calls, blocked = false) {
   } else {
     assert.ok(!result.sent && !/thanks|thank you/i.test(result.text), result.text)
     assert.deepEqual(result.fields,data)
-    assert.deepEqual(result.stored,blocked ? 'blocked' : {...data, draftId:a.draftId})
+    const uncertain = ['negative','unreadable','absent','timeout','stalled'].includes(mode) || prevUncertain
+    assert.equal(result.text.includes('second copy'),uncertain)
+    assert.equal(result.text.includes('Open email draft'),uncertain)
+    if (uncertain) {
+      assert.match(result.text,/already have your message/)
+      assert.equal(await page.$eval(send,e=>e.innerText.trim()),'TRY AGAIN')
+    }
+    assert.deepEqual(result.stored,blocked ? 'blocked' :
+      {...data, draftId:a.draftId, ...(uncertain ? {mayHaveSent:true} : {})})
     const fallback=new URL(result.href)
     assert.equal(fallback.protocol+fallback.pathname,email)
     assert.equal(fallback.searchParams.get('subject'),data.subject)
@@ -379,6 +388,9 @@ async function run() {
     assert.deepEqual(retry.fields,data)
     assert.equal(retry.checked,false)
     assert.equal(retry.stored.draftId,late.draftId)
+    assert.equal(retry.stored.mayHaveSent,true)
+    assert.ok(retry.visible && retry.focused && retry.text.includes('second copy'))
+    assert.equal(await page.evaluate(()=>window.testSubmits),0)
     await page.click('[role=dialog] input[type=checkbox]')
     await wait(2000)
     await attempt('accepted',200,1)

@@ -25,7 +25,7 @@ const LEFT_BUTTONS: CTAButton[] = [
 ]
 
 const RIGHT_BUTTONS: CTAButton[] = [
-  { label: 'Email', ariaLabel: 'Get in touch', action: 'contact' },
+  { label: 'Email', href: 'mailto:hello@handtomouse.org', ariaLabel: 'Get in touch', action: 'contact' },
   { label: 'Wormhole', href: '/wormhole', ariaLabel: 'Enter the wormhole', disabled: false }
 ]
 
@@ -110,10 +110,14 @@ const FooterCTAs = memo(function FooterCTAs({ onContactClick }: FooterCTAsProps)
             <a
               key={button.label}
               href={button.href}
+              onClick={button.action === 'contact' && onContactClick ? (event) => {
+                event.preventDefault()
+                onContactClick()
+              } : undefined}
               className="footer-cta-button"
               aria-label={button.ariaLabel}
               title={button.tooltip}
-              {...(button.href.startsWith('/') && !button.href.endsWith('.pdf')
+              {...(button.href.startsWith('mailto:') || (button.href.startsWith('/') && !button.href.endsWith('.pdf'))
                 ? {}
                 : { target: '_blank', rel: 'noopener noreferrer' })}
               style={{

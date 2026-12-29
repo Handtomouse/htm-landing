@@ -4,7 +4,8 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { contactEmail } from '@/lib/validation'
 
 const CONTACT_ADDRESS = 'hello@handtomouse.org'
-const UNCONFIRMED = 'We couldn’t confirm your message was sent.'
+const UNCONFIRMED = 'We couldn’t confirm delivery.'
+const NOT_SENT = 'Your message didn’t send.'
 const REQUEST_LIMIT_MS = 12000 // Allow time for the server’s 8s deadline and the response body.
 
 interface ContactModalProps {
@@ -19,6 +20,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
   const [message, setMessage] = useState('')
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
   const [statusMessage, setStatusMessage] = useState('')
+  const [mayHaveSent, setMayHaveSent] = useState(false)
   const [draftLoaded, setDraftLoaded] = useState(false)
   const [charCount, setCharCount] = useState(0)
   const [formStartTime, setFormStartTime] = useState<number | null>(null)
@@ -224,6 +226,11 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
         const draft = JSON.parse(saved)
         if (typeof draft?.draftId === 'string' && /^[a-f0-9]{32}$/.test(draft.draftId)) {
           draftId.current = draft.draftId
+          if (draft.mayHaveSent === true) {
+            setMayHaveSent(true)
+            setStatus('error')
+            setStatusMessage(UNCONFIRMED)
+          }
         }
         if (typeof draft?.name === 'string') setName(draft.name)
         if (typeof draft?.email === 'string') setEmail(draft.email)
@@ -240,20 +247,27 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
   }, [isOpen, draftLoaded])
 
   useEffect(() => {
-    if (!isOpen || !draftLoaded || status === 'success') return
+    if (!draftLoaded || status === 'success' || (!isOpen && status !== 'error')) return
     try {
       if (name || email || subject || message) {
         sessionStorage.setItem('contactDraft', JSON.stringify({
           name, email, subject, message, draftId: currentDraftId(),
+          // A reload while waiting can also lose the response.
+          ...((mayHaveSent || status === 'loading') ? { mayHaveSent: true } : {}),
         }))
       } else {
         draftId.current = null
+        if (mayHaveSent) {
+          setMayHaveSent(false)
+          setStatus('idle')
+          setStatusMessage('')
+        }
         sessionStorage.removeItem('contactDraft')
       }
     } catch {
       // Storage can be blocked. Keep the editable draft in this component.
     }
-  }, [name, email, subject, message, isOpen, status, draftLoaded])
+  }, [name, email, subject, message, isOpen, status, draftLoaded, mayHaveSent])
 
   const handleMessageChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const text = e.target.value
@@ -300,6 +314,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
       const data = await response.json()
       if (response.ok && data?.success === true) {
         draftId.current = null
+        setMayHaveSent(false)
         setStatus('success')
         setStatusMessage(typeof data.message === 'string' && data.message.trim()
           ? data.message
@@ -311,10 +326,17 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
         }
         return
       }
-      const knownError = !response.ok && typeof data?.error === 'string' && data.error.trim()
-      setStatusMessage(knownError ? data.error : UNCONFIRMED)
+      // A 502 can mean a refusal or a lost response. Treat unknown replies cautiously.
+      const refused = !response.ok && typeof data?.error === 'string' && data.error.trim() &&
+        (response.status === 400 || response.status === 429 || data.error === NOT_SENT)
+      if (refused) {
+        setStatusMessage(mayHaveSent && data.error === NOT_SENT ? 'This retry didn’t go through.' : data.error)
+      } else {
+        setMayHaveSent(true)
+        setStatusMessage(UNCONFIRMED)
+      }
     } catch {
-      // Includes timeouts, an interrupted body and a 200 that isn't JSON.
+      setMayHaveSent(true)
       setStatusMessage(UNCONFIRMED)
     } finally {
       clearTimeout(deadline)
@@ -776,7 +798,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
             ref={lastFocusableRef}
             type="submit"
             disabled={!isFormValid || status === 'loading' || status === 'success'}
-            aria-label={status === 'loading' ? 'Sending message' : status === 'success' ? 'Message sent successfully' : 'Send contact message'}
+            aria-label={status === 'loading' ? 'Sending message' : status === 'success' ? 'Message sent successfully' : mayHaveSent ? 'Try again to send message' : 'Send contact message'}
             style={{
               width: '100%',
               fontFamily: 'var(--font-body)',
@@ -826,7 +848,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
                 animation: 'spin var(--duration-normal) linear infinite'
               }} />
             )}
-            {status === 'loading' ? 'SENDING...' : status === 'success' ? '✓ SENT' : 'SEND MESSAGE'}
+            {status === 'loading' ? 'SENDING...' : status === 'success' ? '✓ SENT' : mayHaveSent ? 'TRY AGAIN' : 'SEND MESSAGE'}
           </button>
 
           {/* Status Message with ARIA Live Region */}
@@ -842,10 +864,13 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
                   textAlign: 'center'
                 }}
               >
-                {statusMessage}{status === 'error' && ' Your draft is still here.'}
+                {statusMessage}
+                {status === 'error' && (mayHaveSent
+                  ? ' We may already have your message. Trying again or emailing us could send a second copy.'
+                  : ' Your draft is still here.')}
               </p>
               {status === 'error' && (
-                <DraftActions key={draftText} mailto={emailInstead} text={draftText} />
+                <DraftActions key={draftText} mailto={emailInstead} text={draftText} mayHaveSent={mayHaveSent} />
               )}
             </div>
           )}
@@ -898,7 +923,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
 }
 
 // Remount on edits so a delayed clipboard result never describes a newer draft.
-function DraftActions({ mailto, text }: { mailto: string; text: string }) {
+function DraftActions({ mailto, text, mayHaveSent }: { mailto: string; text: string; mayHaveSent: boolean }) {
   const [state, setState] = useState<'idle' | 'copying' | 'copied' | 'manual'>('idle')
   const manual = useRef<HTMLTextAreaElement>(null)
 
@@ -923,7 +948,7 @@ function DraftActions({ mailto, text }: { mailto: string; text: string }) {
   return (
     <>
       <div className="draft-actions">
-        <a href={mailto}>{mailto.includes('?') ? 'Email this draft instead' : CONTACT_ADDRESS}</a>
+        <a href={mailto}>{!mailto.includes('?') ? CONTACT_ADDRESS : mayHaveSent ? 'Open email draft' : 'Email this draft instead'}</a>
         <button type="button" onClick={copyDraft} disabled={state === 'copying'}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
             {state === 'copied'
