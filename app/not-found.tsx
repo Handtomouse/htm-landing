@@ -45,7 +45,7 @@ export default function NotFound() {
 
         <div className="mt-12 pt-8 border-t border-gray-800">
           <p className="text-sm text-gray-500" style={{ fontFamily: 'var(--font-body)' }}>
-            Looking for something specific? <Link href="/about" className="underline hover:text-white transition-colors">Get in touch</Link>
+            Looking for something specific? <Link href="/about#contact" className="underline hover:text-white transition-colors">Get in touch</Link>
           </p>
         </div>
       </div>

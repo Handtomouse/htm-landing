@@ -10,7 +10,9 @@
     "build": "tsc --noEmit && next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:contact": "node --test tests/contact.test.cjs",
+    "test:contact:browser": "node tests/contact.browser.cjs"
   },
   "dependencies": {
     "@vercel/analytics": "^1.5.0",

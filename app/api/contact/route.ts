@@ -19,6 +19,7 @@ interface ContactFormData {
   email: string
   subject: string
   message: string
+  consent?: boolean
   website?: string // Honeypot field
   timestamp?: number // Older forms send only the opening timestamp
   elapsedMs?: number
@@ -77,6 +78,12 @@ function getClientIp(request: NextRequest): string {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json() as ContactFormData
+    if (body?.consent !== true) {
+      return NextResponse.json(
+        { error: 'Please tick the consent box before sending.' },
+        { status: 400 }
+      )
+    }
     const { name, email, subject, message } = body
 
     // Honeypot check
