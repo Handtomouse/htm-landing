@@ -112,15 +112,32 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
     }
   }, [isOpen])
 
+  // Dismissing a pending request must not discard a later confirmation.
+  const dismiss = useCallback(() => {
+    if (status === 'success') {
+      submitting.current = false
+      setName('')
+      setEmail('')
+      setSubject('')
+      setMessage('')
+      setCharCount(0)
+      setConsent(false)
+      setStatus('idle')
+      setStatusMessage('')
+      setFormStartTime(null)
+    }
+    onClose()
+  }, [status, onClose])
+
   // ESC key handler for modal close
   useEffect(() => {
     if (!isOpen) return
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') dismiss()
     }
     document.addEventListener('keydown', handleEsc)
     return () => document.removeEventListener('keydown', handleEsc)
-  }, [isOpen, onClose])
+  }, [isOpen, dismiss])
 
   // Prevent body scroll when modal open
   useEffect(() => {
@@ -292,20 +309,6 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
         } catch {
           // Storage errors cannot turn a confirmed send into a failed one.
         }
-        // Don't clear form immediately - let user see what they sent
-        setTimeout(() => {
-          submitting.current = false
-          setName('')
-          setEmail('')
-          setSubject('')
-          setMessage('')
-          setCharCount(0)
-          setConsent(false)
-          setStatus('idle')
-          setStatusMessage('')
-          setFormStartTime(null)
-          onClose()
-        }, 3000)
         return
       }
       const knownError = !response.ok && typeof data?.error === 'string' && data.error.trim()
@@ -346,7 +349,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="contact-modal-title"
-      onClick={onClose}
+      onClick={dismiss}
       style={{
         position: 'fixed',
         top: 0,
@@ -390,7 +393,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
         {/* Close button */}
         <button
           ref={firstFocusableRef}
-          onClick={onClose}
+          onClick={dismiss}
           style={{
             position: 'absolute',
             top: 'max(var(--grid-unit), env(safe-area-inset-top))',
@@ -828,7 +831,8 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
 
           {/* Status Message with ARIA Live Region */}
           {statusMessage && (
-            <div ref={statusRef} tabIndex={-1} role="status" aria-live="polite" aria-atomic="true">
+            <div ref={statusRef} tabIndex={-1} role="status" aria-live="polite" aria-atomic="true"
+              style={{ scrollMarginBlockEnd: status === 'success' ? '48px' : undefined }}>
               <p
                 style={{
                   fontFamily: 'var(--font-body)',
@@ -845,11 +849,27 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
               )}
             </div>
           )}
+          {status === 'success' && (
+            <button type="button" className="contact-done" onClick={dismiss}>Done</button>
+          )}
         </form>
 
         {/* CSS Animations */}
         <style jsx>{`
           input, textarea { scroll-margin-block: var(--grid-unit); }
+          .contact-done {
+            display: block;
+            margin: 0 auto;
+            min-height: 48px;
+            padding: 0 var(--grid-3x);
+            border: 0;
+            background: transparent;
+            color: var(--accent);
+            font: 16px var(--font-body);
+            text-decoration: underline;
+            text-underline-offset: 3px;
+            cursor: pointer;
+          }
           /* Keep Send reachable when the address adds a line on shorter screens. */
           @media (min-width: 421px) {
             .contact-panel {

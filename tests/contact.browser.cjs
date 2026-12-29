@@ -386,10 +386,25 @@ async function run() {
     assert.equal(attempts.at(-1).replay,true)
     assert.equal(deliveries.size,1)
     console.log('Timeout, reload, fresh consent and manual retry => same SDK key and body, 1 simulated delivery')
+    // Stay open beyond the former three-second timer. Done cannot resubmit.
+    await wait(3500)
+    const receipt = await state()
+    assert.ok(receipt.sent && receipt.visible && receipt.focused && !receipt.stored)
+    const beforeDismiss = attempts.length
+    await page.keyboard.press('Tab')
+    assert.deepEqual(await page.evaluate(()=>{
+      const b = document.activeElement
+      const r = b.getBoundingClientRect()
+      return [b.type, b.textContent.trim(), b === document.elementFromPoint(r.x+r.width/2, r.y+r.height/2)]
+    }), ['button','Done',true])
+    await page.keyboard.press('Enter')
     await page.waitForFunction(()=>!document.querySelector('[role=dialog]'))
     assert(await page.$eval(open,e=>document.activeElement===e))
-    await home()
-    assert.ok(Object.values((await state()).fields).every(v=>!v))
+    await show()
+    const fresh = await state()
+    assert.ok(Object.values(fresh.fields).every(v=>!v) && !fresh.checked && !fresh.text && !fresh.stored)
+    assert.equal(attempts.length,beforeDismiss)
+    console.log('Confirmation stays visible until Done, focus returns and a fresh enquiry starts empty')
     await fill()
     await wait(2000)
     await attempt('refused',502,1)
