@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { Resend } from 'resend'
 import { validateEnv } from '@/lib/env'
@@ -23,6 +24,7 @@ interface ContactFormData {
   website?: string // Honeypot field
   timestamp?: number // Older forms send only the opening timestamp
   elapsedMs?: number
+  draftId?: string // Optional for copies of the form opened before this release
 }
 
 // Rate limiting: Simple in-memory store (resets on server restart)
@@ -84,7 +86,10 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
-    const { name, email, subject, message } = body
+    const { name, email, subject, message, draftId } = body
+    if (draftId !== undefined && (typeof draftId !== 'string' || !/^[a-f0-9]{32}$/.test(draftId))) {
+      return NextResponse.json({ error: 'Invalid submission' }, { status: 400 })
+    }
 
     // Honeypot check
     if (!checkHoneypot(body)) {
@@ -99,16 +104,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'Please wait a moment and try again.' },
         { status: 400 }
-      )
-    }
-
-    // Rate limiting
-    const ip = getClientIp(request)
-    const rateLimit = checkRateLimit(ip)
-    if (!rateLimit.allowed) {
-      return NextResponse.json(
-        { error: `Too many submissions. Please try again in ${rateLimit.retryAfter} minutes.` },
-        { status: 429 }
       )
     }
 
@@ -129,7 +124,8 @@ export async function POST(request: NextRequest) {
     }
 
     // Validate subject
-    if (!subject || typeof subject !== 'string' || subject.trim().length < 2 || subject.trim().length > 200) {
+    if (!subject || typeof subject !== 'string' || subject.trim().length < 2 || subject.trim().length > 200 ||
+        /[\u0000-\u001f\u007f]/.test(subject)) {
       return NextResponse.json(
         { error: 'Please enter a valid subject (2-200 characters)' },
         { status: 400 }
@@ -163,6 +159,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: NOT_SENT }, { status: 503 })
     }
 
+    // Count provider attempts only. Corrections and missing configuration don't spend a slot.
+    const rateLimit = checkRateLimit(getClientIp(request))
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: `Too many submissions. Please try again in ${rateLimit.retryAfter} minutes.` },
+        { status: 429 }
+      )
+    }
+
+    // Use the same key and email body after an uncertain response, even on
+    // another instance or network. Edits and new drafts must remain distinct.
+    const idempotencyKey = draftId
+      ? 'contact/' + createHash('sha256')
+          .update(JSON.stringify([draftId, name, email, subject, message]))
+          .digest('hex')
+      : undefined
+
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       // The SDK returns { data, error }: it does not throw when a send is refused.
@@ -170,7 +183,7 @@ export async function POST(request: NextRequest) {
         from: 'HandToMouse Contact Form <onboarding@resend.dev>',
         to: process.env.NOTIFICATION_EMAIL || 'hello@handtomouse.org',
         replyTo: email,
-        subject: `📬 Contact Form: ${escapeHtml(subject)}`,
+        subject: `📬 Contact Form: ${subject}`,
         html: `
           <h2>New contact form submission from HandToMouse landing page</h2>
           <p><strong>Name:</strong> ${escapeHtml(name)}</p>
@@ -178,13 +191,8 @@ export async function POST(request: NextRequest) {
           <p><strong>Subject:</strong> ${escapeHtml(subject)}</p>
           <p><strong>Message:</strong></p>
           <p style="white-space: pre-wrap; background: #f5f5f5; padding: 16px; border-left: 4px solid #F7A835;">${escapeHtml(message)}</p>
-          <hr />
-          <p style="color: #666; font-size: 12px;">
-            <strong>Timestamp:</strong> ${new Date().toISOString()}<br />
-            <strong>IP:</strong> ${escapeHtml(ip)}
-          </p>
         `,
-      })
+      }, { idempotencyKey })
       const timeout = new Promise<null>(resolve => {
         timer = setTimeout(() => resolve(null), SEND_LIMIT_MS)
       })
@@ -196,7 +204,8 @@ export async function POST(request: NextRequest) {
       // Require the provider's acceptance ID. An empty or malformed reply proves nothing.
       if (result.error || typeof result.data?.id !== 'string' || !result.data.id.trim()) {
         const code = result.error?.statusCode
-        const refused = code != null && code >= 400 && code < 500
+        // A conflict can mean the first request is still being processed.
+        const refused = code != null && code >= 400 && code < 500 && code !== 409
         return NextResponse.json({ error: refused ? NOT_SENT : UNCONFIRMED }, { status: 502 })
       }
 

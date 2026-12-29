@@ -25,6 +25,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
   const [isAnimating, setIsAnimating] = useState(false)
   const [viewportHeight, setViewportHeight] = useState('100dvh')
   const submitting = useRef(false)
+  const draftId = useRef<string | null>(null)
   const [consent, setConsent] = useState(false)
   const statusRef = useRef<HTMLDivElement>(null)
 
@@ -183,6 +184,16 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
     }
   }, [isOpen, statusMessage])
 
+  // Keep a random identity with the existing tab-local draft. It also works
+  // in memory when storage is blocked. The server distinguishes edits.
+  function currentDraftId() {
+    if (!draftId.current) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16))
+      draftId.current = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+    }
+    return draftId.current
+  }
+
   // Wait until restoration finishes before persisting a deliberately empty form.
   useEffect(() => {
     if (!isOpen || draftLoaded) return
@@ -190,6 +201,9 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
       const saved = sessionStorage.getItem('contactDraft')
       if (saved) {
         const draft = JSON.parse(saved)
+        if (typeof draft?.draftId === 'string' && /^[a-f0-9]{32}$/.test(draft.draftId)) {
+          draftId.current = draft.draftId
+        }
         if (typeof draft?.name === 'string') setName(draft.name)
         if (typeof draft?.email === 'string') setEmail(draft.email)
         if (typeof draft?.subject === 'string') setSubject(draft.subject)
@@ -208,8 +222,11 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
     if (!isOpen || !draftLoaded || status === 'success') return
     try {
       if (name || email || subject || message) {
-        sessionStorage.setItem('contactDraft', JSON.stringify({ name, email, subject, message }))
+        sessionStorage.setItem('contactDraft', JSON.stringify({
+          name, email, subject, message, draftId: currentDraftId(),
+        }))
       } else {
+        draftId.current = null
         sessionStorage.removeItem('contactDraft')
       }
     } catch {
@@ -248,6 +265,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
+          draftId: currentDraftId(),
           name: name.trim(),
           email: email.trim(),
           subject: subject.trim(),
@@ -260,6 +278,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
 
       const data = await response.json()
       if (response.ok && data?.success === true) {
+        draftId.current = null
         setStatus('success')
         setStatusMessage(typeof data.message === 'string' && data.message.trim()
           ? data.message

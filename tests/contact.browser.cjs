@@ -24,6 +24,9 @@ assert(!process.env.RESEND_API_KEY && !process.env.NOTIFICATION_EMAIL, 'Run with
 
 // Only the built contact handler can call the stub. No forwarding to the provider.
 let active = null
+// Simulate a receipt recorded before a response was lost. Match both the
+// real SDK header and serialized payload, including after a page reload.
+const deliveries = new Map()
 globalThis.fetch = async (url, init) => {
   const a = active
   if (!a || new URL(url).pathname !== '/emails' || init.method !== 'POST') {
@@ -32,12 +35,19 @@ globalThis.fetch = async (url, init) => {
   }
   a.calls++
   const body = JSON.parse(init.body)
+  a.key = new Headers(init.headers).get('Idempotency-Key')
+  a.subject = body.subject
   a.recipient = [body.to].flat().join(',')
   a.reply = body.reply_to
-  if (a.mode === 'accepted') return Response.json({ id: 'fake-confirmed' })
-  if (a.mode === 'timeout') {
-    await wait(8200)
-    return Response.json({ id: 'fake-late' })
+  if (a.mode === 'timeout' || a.mode === 'accepted') {
+    const previous = deliveries.get(a.key)
+    if (previous && previous !== init.body) return Response.json({
+      name: 'invalid_idempotent_request', statusCode: 409, message: 'different payload',
+    }, { status: 409 })
+    a.replay = !!previous
+    deliveries.set(a.key, init.body)
+    if (a.mode === 'timeout') await wait(8200)
+    return Response.json({ id: 'fake-confirmed' })
   }
   return Response.json({ name: 'validation_error', statusCode: 403, message: 'declined fixture' }, { status: 403 })
 }
@@ -47,7 +57,7 @@ const post = require(path.join(dist,'server/app/api/contact/route.js')).routeMod
 delete process.env.RESEND_API_KEY
 
 async function simulate(mode, body) {
-  const a = { mode, calls: 0, consent: body.consent }
+  const a = { mode, calls: 0, consent: body.consent, draftId: body.draftId }
   attempts.push(a)
   if (['unreadable','negative','absent','stalled'].includes(mode)) {
     a.code = 200
@@ -217,9 +227,12 @@ async function attempt(mode, code, calls, blocked = false) {
   assert.equal(attempts.length-before,1,mode)
   assert.equal(await page.evaluate(()=>window.testSubmits),prev+1)
   assert.equal(a.consent,true)
+  assert.match(a.draftId,/^[a-f0-9]{32}$/)
   assert.equal(a.calls,calls,mode)
   assert.equal(a.code,code,mode)
   if (calls) {
+    assert.match(a.key,/^contact\/[a-f0-9]{64}$/)
+    assert.equal(a.subject,'📬 Contact Form: '+data.subject)
     assert.equal(a.reply,data.email)
     assert.equal(a.recipient,'sink@example.invalid')
   }
@@ -229,7 +242,7 @@ async function attempt(mode, code, calls, blocked = false) {
   } else {
     assert.ok(!result.sent && !/thanks|thank you/i.test(result.text), result.text)
     assert.deepEqual(result.fields,data)
-    assert.deepEqual(result.stored,blocked ? 'blocked' : data)
+    assert.deepEqual(result.stored,blocked ? 'blocked' : {...data, draftId:a.draftId})
     const fallback=new URL(result.href)
     assert.equal(fallback.protocol+fallback.pathname,email)
     assert.equal(fallback.searchParams.get('subject'),data.subject)
@@ -293,11 +306,29 @@ async function run() {
     await attempt('unreadable',200,0)
     await attempt('absent',200,0)
     await attempt('timeout',504,1)
+    const late = attempts.at(-1)
+    assert.equal(late.replay,false)
+    await home()
+    const retry = await state()
+    assert.deepEqual(retry.fields,data)
+    assert.equal(retry.checked,false)
+    assert.equal(retry.stored.draftId,late.draftId)
+    await page.click('[role=dialog] input[type=checkbox]')
+    await wait(2000)
     await attempt('accepted',200,1)
+    assert.equal(attempts.at(-1).key,late.key)
+    assert.equal(attempts.at(-1).replay,true)
+    assert.equal(deliveries.size,1)
+    console.log('Timeout, reload, fresh consent and manual retry => same SDK key and body, 1 simulated delivery')
     await page.waitForFunction(()=>!document.querySelector('[role=dialog]'))
     assert(await page.$eval(open,e=>document.activeElement===e))
     await home()
     assert.ok(Object.values((await state()).fields).every(v=>!v))
+    await fill()
+    await wait(2000)
+    await attempt('refused',502,1)
+    assert.notEqual(attempts.at(-1).key,late.key)
+    console.log('New enquiry after success with identical text => different SDK key')
     await target('/contact')
     await page.close()
     await start(browser,1280,800)
@@ -317,9 +348,12 @@ async function run() {
     await fill()
     await wait(1900)
     await attempt('refused',502,1,true)
+    const inMemory = attempts.at(-1).key
     await close()
     await show()
     assert.deepEqual((await state()).fields,data)
+    await attempt('refused',502,1,true)
+    assert.equal(attempts.at(-1).key,inMemory)
     await home(true)
     assert.ok(Object.values((await state()).fields).every(v=>!v))
     console.log('Storage blocked: draft survives close and reopen, lost on reload')

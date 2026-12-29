@@ -23,14 +23,15 @@ function fixture(deliver = () => accepted, hasKey = true) {
   const process = { env: { NODE_ENV: 'production', NOTIFICATION_EMAIL: 'sink@example.invalid' } }
   if (hasKey) process.env.RESEND_API_KEY = 'fake'
   class Resend {
-    emails = { send: async payload => {
+    emails = { send: async (payload, options) => {
       calls.push(payload)
-      return deliver()
+      return deliver(payload, options)
     } }
   }
 
   function load(name) {
     if (name === 'next/server') return next
+    if (name === 'node:crypto') return require(name)
     if (name === 'resend') return { Resend }
     assert.ok(['@/app/api/contact/route', '@/lib/env', '@/lib/validation'].includes(name), name)
     const file = resolve(__dirname, '..', name.slice(2) + '.ts')
@@ -87,7 +88,8 @@ test('an acceptance ID confirms one message with the visitor as Reply-To', async
   assert.equal(calls.length, 1)
   assert.equal(calls[0].to, 'sink@example.invalid')
   assert.equal(calls[0].replyTo, input.email)
-  assert.match(calls[0].subject, /^📬 Contact Form: Design &amp; web$/)
+  assert.equal(calls[0].subject, '📬 Contact Form: Design & web')
+  assert.match(calls[0].html, /Design &amp; web/)
 })
 
 test('no provider configuration means no attempt and no thanks', async () => {
@@ -134,4 +136,85 @@ test('spam guards and the three-attempt limit still apply', async () => {
   for (let i = 0; i < 3; i++) assert.equal((await post()).status, 200)
   assert.equal((await post()).status, 429)
   assert.equal(calls.length, 3)
+})
+
+const draft = { ...input, draftId: 'a'.repeat(32) }
+
+test('a manual retry after late acceptance recovers the receipt, even on another worker', async () => {
+  const receipts = new Map()
+  const attempts = []
+  let finish
+  function deliver(payload, options) {
+    const key = options?.idempotencyKey
+    attempts.push(key)
+    const previous = key && receipts.get(key)
+    if (previous) {
+      assert.equal(JSON.stringify(payload), previous)
+      return accepted
+    }
+    receipts.set(key || attempts.length, JSON.stringify(payload))
+    if (attempts.length === 1) return new Promise(resolve => { finish = resolve })
+    return accepted
+  }
+  const first = fixture(deliver)
+  const pending = first.post(draft)
+  await new Promise(resolve => setImmediate(resolve))
+  first.timers.keys().next().value()
+  assert.equal((await pending).status, 504)
+  finish(accepted)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(attempts.length, 1)
+  const retry = await fixture(deliver).post({ ...draft, elapsedMs: 45000, timestamp: 123 })
+  assert.equal(retry.status, 200)
+  assert.equal(receipts.size, 1, 'only one provider delivery')
+  assert.equal(attempts.length, 2)
+  assert.match(attempts[0], /^contact\/[0-9a-f]{64}$/)
+  assert.equal(attempts[1], attempts[0])
+})
+
+test('a new draft or a change to any field is a different send', async () => {
+  const keys = new Set()
+  for (const change of [{}, { draftId: 'b'.repeat(32) }, { name: 'Other' },
+    { email: 'other@example.invalid' }, { subject: 'Other' }, { message: 'Another project' }]) {
+    const { post } = fixture((_, options) => {
+      keys.add(options?.idempotencyKey)
+      return accepted
+    })
+    assert.equal((await post({ ...draft, ...change })).status, 200)
+  }
+  assert.equal(keys.size, 6)
+})
+
+test('an in-progress or conflicting resend remains unconfirmed', async () => {
+  const { post } = fixture(() => ({ data: null, error: { statusCode: 409 } }))
+  const { status, json } = await post(draft)
+  assert.equal(status, 502)
+  assert.match(json.error, /couldn’t confirm/)
+})
+
+test('field corrections leave all three attempts, and the fourth send still stops', async () => {
+  const { post, calls } = fixture()
+  for (const change of [{ name: 'A' }, { email: 'invalid' }, { subject: ' ' },
+    { message: 'short' }, { message: 'x'.repeat(1001) }]) {
+    assert.equal((await post({ ...draft, ...change })).status, 400)
+  }
+  assert.equal(calls.length, 0)
+  for (const subject of ['First', 'Second', 'Third']) {
+    assert.equal((await post({ ...draft, subject })).status, 200)
+  }
+  assert.equal((await post(draft)).status, 429)
+  assert.equal(calls.length, 3)
+})
+
+test('plain subject preserves punctuation, HTML is escaped, and unsupported input never sends', async () => {
+  const { post, calls } = fixture()
+  const subject = "O’Neil's <studio> & \"print\" 🎨"
+  assert.equal((await post({ ...draft, subject })).status, 200)
+  assert.equal(calls[0].subject, '📬 Contact Form: ' + subject)
+  assert.ok(calls[0].html.includes('O’Neil&#039;s &lt;studio&gt; &amp; &quot;print&quot; 🎨'))
+  for (const change of [{ subject: 'one\r\ntwo' }, { subject: 'one\ntwo' },
+    { draftId: 'bad' }, { draftId: 1 }, { draftId: null }]) {
+    assert.equal((await post({ ...draft, ...change })).status, 400)
+  }
+  assert.equal(calls.length, 1)
 })
