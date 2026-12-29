@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { contactEmail } from '@/lib/validation'
 
 const CONTACT_ADDRESS = 'hello@handtomouse.org'
 const UNCONFIRMED = 'We couldn’t confirm your message was sent.'
@@ -43,13 +44,9 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
   const previousFocusRef = useRef<HTMLElement | null>(null)
   const validationTimeoutRef = useRef<NodeJS.Timeout>()
 
-  // Email validation helper
-  const validateEmail = (email: string) => {
-    if (!email) return ''
-    const regex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
-    if (!regex.test(email)) return 'Please enter a valid email address'
-    return ''
-  }
+  const replyTo = contactEmail(email)
+  const validateEmail = (value: string) =>
+    value && !contactEmail(value) ? 'Please enter a valid email address' : ''
 
   // Character count color coding
   const getCountColor = () => {
@@ -79,18 +76,25 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
     return () => window.removeEventListener('resize', checkMobile)
   }, [])
 
-  // iOS keyboard viewport fix
+  // Match the visible screen while the on-screen keyboard is open.
   useEffect(() => {
-    const handleResize = () => {
-      if (window.visualViewport) {
-        setViewportHeight(`${window.visualViewport.height}px`)
-      } else {
-        setViewportHeight(`${window.innerHeight}px`)
-      }
+    if (!isOpen) return
+    const viewport = window.visualViewport
+    const target = viewport ?? window
+    const resize = () => setViewportHeight(String(viewport?.height ?? window.innerHeight) + 'px')
+    resize()
+    target.addEventListener('resize', resize)
+    return () => target.removeEventListener('resize', resize)
+  }, [isOpen])
+
+  // WebKit can leave the focused field below the panel after it shrinks.
+  useEffect(() => {
+    const field = document.activeElement
+    if (isOpen && field instanceof HTMLElement && modalRef.current?.contains(field) &&
+        field.matches('input, textarea, [role="status"]')) {
+      field.scrollIntoView({ block: 'nearest' })
     }
-    window.visualViewport?.addEventListener('resize', handleResize)
-    return () => window.visualViewport?.removeEventListener('resize', handleResize)
-  }, [])
+  }, [isOpen, viewportHeight])
 
   // Track when form is opened (for bot prevention)
   useEffect(() => {
@@ -248,7 +252,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
   // A lost response can follow an accepted send. Never replay the POST automatically.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!isFormValid || submitting.current) return
+    if (!isFormValid || !replyTo || submitting.current) return
 
     submitting.current = true
     setStatus('loading')
@@ -267,7 +271,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
         body: JSON.stringify({
           draftId: currentDraftId(),
           name: name.trim(),
-          email: email.trim(),
+          email: replyTo,
           subject: subject.trim(),
           message: message.trim(),
           timestamp: formStartTime,
@@ -318,6 +322,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
 
   if (!isOpen) return null
 
+  const draftText = [subject, '', message, '', name, email].join('\n')
   let emailInstead = 'mailto:' + CONTACT_ADDRESS
   if (status === 'error') {
     try {
@@ -330,8 +335,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
 
   const isFormValid =
     name.trim().length >= 2 &&
-    validateEmail(email) === '' &&
-    email.includes('@') &&
+    replyTo !== null &&
     subject.trim().length >= 2 &&
     message.trim().length >= 10 &&
     message.trim().length <= 1000 &&
@@ -837,14 +841,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
                 {statusMessage}{status === 'error' && ' Your draft is still here.'}
               </p>
               {status === 'error' && (
-                <p style={{ textAlign: 'center' }}>
-                  <a
-                    href={emailInstead}
-                    style={{ fontFamily: 'var(--font-body)', fontSize: '16px', color: 'var(--ink)', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', minHeight: '44px' }}
-                  >
-                    {emailInstead.includes('?') ? 'Email this draft instead' : CONTACT_ADDRESS}
-                  </a>
-                </p>
+                <DraftActions key={draftText} mailto={emailInstead} text={draftText} />
               )}
             </div>
           )}
@@ -852,6 +849,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
 
         {/* CSS Animations */}
         <style jsx>{`
+          input, textarea { scroll-margin-block: var(--grid-unit); }
           /* Keep Send reachable when the address adds a line on shorter screens. */
           @media (min-width: 421px) {
             .contact-panel {
@@ -876,5 +874,87 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
         `}</style>
       </div>
     </div>
+  )
+}
+
+// Remount on edits so a delayed clipboard result never describes a newer draft.
+function DraftActions({ mailto, text }: { mailto: string; text: string }) {
+  const [state, setState] = useState<'idle' | 'copying' | 'copied' | 'manual'>('idle')
+  const manual = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    if (state !== 'manual') return
+    manual.current?.focus({ preventScroll: true })
+    manual.current?.select()
+    manual.current?.scrollIntoView({ block: 'nearest' })
+  }, [state])
+
+  async function copyDraft() {
+    setState('copying')
+    try {
+      await navigator.clipboard.writeText(text)
+      setState('copied')
+    } catch {
+      // The browser can deny clipboard access or omit the API altogether.
+      setState('manual')
+    }
+  }
+
+  return (
+    <>
+      <div className="draft-actions">
+        <a href={mailto}>{mailto.includes('?') ? 'Email this draft instead' : CONTACT_ADDRESS}</a>
+        <button type="button" onClick={copyDraft} disabled={state === 'copying'}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            {state === 'copied'
+              ? <path d="m2 8 4 4 8-8" />
+              : <><path d="M5 5h9v9H5z" /><path d="M2 11V2h9" /></>}
+          </svg>
+          {state === 'copied' ? 'Copied' : state === 'copying' ? 'Copying…' : 'Copy draft'}
+        </button>
+      </div>
+      {state === 'manual' && (
+        <label>
+          Select and copy your draft below.
+          <textarea ref={manual} readOnly rows={4} value={text} />
+        </label>
+      )}
+      <style jsx>{`
+        .draft-actions {
+          display: flex;
+          justify-content: center;
+          align-items: center;
+          flex-wrap: wrap;
+          column-gap: var(--grid-3x);
+        }
+        a, button {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          min-height: 44px;
+          padding: 0;
+          border: 0;
+          background: transparent;
+          color: var(--ink);
+          font: 16px var(--font-body);
+          text-decoration: underline;
+          text-underline-offset: 3px;
+          cursor: pointer;
+        }
+        button { color: var(--accent); }
+        label { display: block; margin-top: 8px; font-size: 14px; }
+        textarea {
+          display: block;
+          width: 100%;
+          margin-top: 8px;
+          scroll-margin-block: var(--grid-unit);
+          padding: 10px;
+          border: 1px solid var(--grid);
+          background: rgba(255,255,255,.05);
+          color: var(--ink);
+          font: 16px var(--font-body);
+        }
+      `}</style>
+    </>
   )
 }

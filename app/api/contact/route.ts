@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { Resend } from 'resend'
 import { validateEnv } from '@/lib/env'
-import { isValidEmail, escapeHtml } from '@/lib/validation'
+import { contactEmail, escapeHtml } from '@/lib/validation'
 
 // Validate environment on module load
 validateEnv()
@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
-    const { name, email, subject, message, draftId } = body
+    const { name, subject, message, draftId } = body
     if (draftId !== undefined && (typeof draftId !== 'string' || !/^[a-f0-9]{32}$/.test(draftId))) {
       return NextResponse.json({ error: 'Invalid submission' }, { status: 400 })
     }
@@ -116,7 +116,8 @@ export async function POST(request: NextRequest) {
     }
 
     // Validate email
-    if (!email || !isValidEmail(email)) {
+    const email = contactEmail(body.email)
+    if (!email) {
       return NextResponse.json(
         { error: 'Please enter a valid email address' },
         { status: 400 }

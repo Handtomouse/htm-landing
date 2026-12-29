@@ -218,3 +218,24 @@ test('plain subject preserves punctuation, HTML is escaped, and unsupported inpu
   }
   assert.equal(calls.length, 1)
 })
+
+const addresses = require('./contact.emails.cjs')
+
+test('the contact API keeps valid aliases, casing and punctuation in Reply-To', async () => {
+  for (const email of addresses.valid) {
+    const { post, calls } = fixture()
+    assert.equal((await post({ ...draft, email })).status, 200, email)
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].replyTo, email.trim())
+  }
+})
+
+test('invalid contact addresses never reach the provider or exhaust attempts', async () => {
+  const { post, calls } = fixture()
+  for (const email of [...addresses.invalid, null, 7, {}, 'a@example.co\r\n', 'a\u0000@studio.co']) {
+    assert.equal((await post({ ...draft, email })).status, 400, String(email))
+  }
+  assert.equal(calls.length, 0)
+  assert.equal((await post(draft)).status, 200)
+  assert.equal(calls.length, 1)
+})

@@ -6,6 +6,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
 const pp = require(process.env.PUPPETEER_CORE || 'puppeteer-core')
+const addresses = require('./contact.emails.cjs')
 const dist = path.resolve('.next')
 assert(process.env.TMPDIR, 'Set TMPDIR to your private scratch directory')
 const scratch = fs.mkdtempSync(path.join(process.env.TMPDIR, 'contact-'))
@@ -81,6 +82,15 @@ function init() {
   const saved = window.fetch.bind(window)
   window.testMode = 'refused'
   window.testSubmits = 0
+  // Never read or write a user's system clipboard, even on the success path.
+  window.copies = []
+  window.copyMode = 'ok'
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    async writeText(text) {
+      if (window.copyMode === 'deny') throw new DOMException('Test denial', 'NotAllowedError')
+      window.copies.push(text)
+    },
+  } })
   for (const method of ['getItem','setItem','removeItem']) {
     const real = Storage.prototype[method]
     Storage.prototype[method] = function (key, ...args) {
@@ -188,6 +198,59 @@ async function fill() {
   await page.waitForFunction(sel=>!document.querySelector(sel)?.disabled,{},send)
 }
 
+async function checkEmails() {
+  await page.evaluate(({valid,invalid,initial})=>{
+    const input = document.querySelector('#contact-email')
+    const submit = document.querySelector('[role=dialog] button[type=submit]')
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set
+    for (const value of [...valid, ...invalid, initial]) {
+      set.call(input,value)
+      input.dispatchEvent(new Event('input',{bubbles:true}))
+      const expected = !invalid.includes(value)
+      if (submit.disabled === expected || (expected && !input.validity.valid)) {
+        throw Error('Modal disagrees with the API on '+JSON.stringify(value))
+      }
+    }
+  },{...addresses,initial:data.email})
+  console.log('Address parity:', addresses.valid.length,'valid and',addresses.invalid.length,'invalid examples')
+}
+
+async function checkCopy() {
+  const initial = await state()
+  const before = attempts.length
+  const button = status + ' button'
+  const expected = [data.subject,'',data.message,'',data.name,data.email].join('\n')
+  assert.equal(await page.$eval(button,b=>b.type),'button')
+  await page.focus(button)
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(sel=>document.querySelector(sel)?.innerText==='Copied',{},button)
+  assert.deepEqual(await page.evaluate(()=>window.copies),[expected])
+  assert.equal((await state()).sent,false)
+  assert.deepEqual((await state()).stored,initial.stored)
+  await page.focus('#contact-message')
+  await page.keyboard.press('End')
+  await page.keyboard.type('!')
+  assert.equal(await page.$eval(button,b=>b.innerText),'Copy draft')
+  await page.evaluate(()=>{ window.copyMode='deny' })
+  await page.click(button)
+  const fallback = status+' textarea[readonly]'
+  await page.waitForSelector(fallback)
+  const manual = await page.$eval(fallback,e=>[e.value,document.activeElement===e,e.selectionStart,e.selectionEnd])
+  const edited = [data.subject,'',(await state()).fields.message,'',data.name,data.email].join('\n')
+  assert.deepEqual(manual,[edited,true,0,edited.length])
+  assert.deepEqual(await page.evaluate(()=>window.copies),[expected])
+  assert.equal(await page.$eval(button,b=>b.innerText),'Copy draft')
+  assert.equal(attempts.length,before)
+  assert.equal((await state()).stored.draftId,initial.stored.draftId)
+  await page.evaluate(d=>{
+    const el=document.querySelector('#contact-message')
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,d.message)
+    el.dispatchEvent(new Event('input',{bubbles:true}))
+    window.copyMode='ok'
+  },data)
+  console.log('Copy uses current draft, clears on edit, denial selects manual text, no extra POST')
+}
+
 async function state() {
   return page.evaluate(keys=>{
     const q = sel=>document.querySelector(sel)
@@ -239,6 +302,7 @@ async function attempt(mode, code, calls, blocked = false) {
   assert.ok(result.visible && !result.overflow && result.focused, JSON.stringify(result))
   if(mode==='accepted'){
     assert.ok(result.sent && !result.href && !result.stored)
+    assert.equal(await page.$(status+' button'),null)
   } else {
     assert.ok(!result.sent && !/thanks|thank you/i.test(result.text), result.text)
     assert.deepEqual(result.fields,data)
@@ -279,6 +343,7 @@ async function run() {
     await start(browser,390,844)
     await home()
     await fill()
+    await checkEmails()
     await page.focus(send)
     await page.keyboard.press('Tab')
     assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-label')),'Close contact form modal')
@@ -290,6 +355,7 @@ async function run() {
     assert(await page.$eval(send,e=>document.activeElement===e))
     await wait(1900)
     await attempt('refused',502,1)
+    await checkCopy()
     await close()
     await show()
     assert.deepEqual((await state()).fields,data)
