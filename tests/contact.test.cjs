@@ -331,3 +331,45 @@ test('blocked storage preserves the in-memory draft until saving resumes', () =>
   assert.equal(d.read().storageBlocked, false)
   assert.equal(draftSession(saved).read().name, input.name)
 })
+
+test('a blocked removal cannot undo a receipt and a newer draft survives recovery', () => {
+  const saved = new Map()
+  const d = draftSession(saved)
+  d.editDraft({ message: input.message })
+  const pending = d.startSend(d.read())
+  const deny = () => { throw Error('Storage access revoked') }
+  saved.delete = deny
+  saved.set = deny
+  d.finishSend(pending, 'success', 'Received')
+  assert.equal(d.read().status, 'success')
+  assert.equal(d.read().pendingClear, pending.draftId)
+  delete saved.delete
+  delete saved.set
+  const newer = JSON.stringify({ draftId: 'b'.repeat(32), message: 'New enquiry' })
+  saved.set('contactDraft', newer)
+  d.dismissReceipt(d.read())
+  assert.equal(saved.get('contactDraft'), newer)
+  assert.equal(d.read().pendingClear, '')
+})
+
+test('a failed removal falls back to an empty value without touching unrelated keys', () => {
+  const saved = new Map([['work.return', 'one']])
+  const d = draftSession(saved)
+  d.editDraft({ name: input.name })
+  saved.delete = () => { throw Error('Removal refused') }
+  d.editDraft({ name: '' })
+  assert.equal(saved.get('contactDraft'), '')
+  assert.equal(saved.get('work.return'), 'one')
+  assert.equal(draftSession(saved).read().name, '')
+})
+
+test('dismissing an already cleared receipt does not touch storage a second time', () => {
+  const saved = new Map()
+  const d = draftSession(saved)
+  d.editDraft({ name: input.name })
+  d.finishSend(d.startSend(d.read()), 'success', 'Received')
+  assert.equal(saved.size, 0)
+  saved.get = () => { throw Error('Storage blocked after confirmation') }
+  d.dismissReceipt(d.read())
+  assert.equal(d.read().pendingClear, '')
+})

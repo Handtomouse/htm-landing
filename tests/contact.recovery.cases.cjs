@@ -5,8 +5,8 @@ module.exports=async function exercise(modules,settings) {
  let root,api,opener,blocked=false,copyDenied=false,copied='',mode='refused',delayResolve
  const check=(v,label)=>{if(!v)throw Error(label)}
  const wait=ms=>new Promise(r=>setTimeout(r,ms))
- const until=async(fn,label)=>{
-  for(let i=0;i<90;i++){if(fn())return;await wait(15)}
+ const until=async(fn,label,limit=90)=>{
+  for(let i=0;i<limit;i++){if(fn())return;await wait(15)}
   throw Error('Timed out: '+label)
  }
  const el=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
@@ -90,7 +90,7 @@ module.exports=async function exercise(modules,settings) {
  async function fill(){
   for(const k of Object.keys(data))await input(k,data[k])
   check(!consent().checked&&send().disabled,'new consent')
-  consent().click();await wait(10);check(!send().disabled,'send enabled')
+  consent().click();await until(()=>!send().disabled,'send enabled',200)
  }
  async function reachable(x,what){
   check(!!x,'missing '+what)
@@ -139,7 +139,11 @@ module.exports=async function exercise(modules,settings) {
  await navigate(true);await open()
  check(!consent().checked&&status().includes('new enquiry')&&requests.length===5,'restore after edit')
  check(field('subject').value==='New brief','retained edit')
- consent().click();await wait(10);await submit('hold');await close()
+ consent().click();await wait(10)
+ if(send().disabled)check(send().textContent==='PLEASE WAIT…','early retry label')
+ await until(()=>!send().disabled,'restored send enabled',200)
+ check(requests.length===5,'no automatic retry at deadline')
+ await submit('hold');await close()
  await open()
  check(send().disabled&&send().textContent.includes('SENDING'),'same-page shared form')
  await close()

@@ -6,6 +6,7 @@ import { dismissReceipt, editDraft, finishSend, startSend, UNCONFIRMED, useConta
 
 const CONTACT_ADDRESS = 'hello@handtomouse.org'
 const NOT_SENT = 'Your message didn’t send.'
+const MIN_FORM_MS = 2000 // Same minimum elapsed time as the contact route.
 const REQUEST_LIMIT_MS = 12000 // Allow time for the server’s 8s deadline and the response body.
 
 interface ContactModalProps {
@@ -18,6 +19,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
   const { name, email, subject, message, status, statusMessage, mayHaveSent, edited, storageBlocked } = draft
   const charCount = message.length
   const [formStartTime, setFormStartTime] = useState<number | null>(null)
+  const [sendReady, setSendReady] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
   const [isAnimating, setIsAnimating] = useState(false)
   const [viewportHeight, setViewportHeight] = useState('100dvh')
@@ -97,6 +99,21 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
     }
   }, [isOpen, formStartTime])
 
+  // A restored draft can be complete almost immediately. Only enable the
+  // button at the server threshold. A timer must never submit an enquiry.
+  useEffect(() => {
+    if (formStartTime === null) return
+    const readyAt = formStartTime + MIN_FORM_MS
+    let timer: ReturnType<typeof setTimeout>
+    const check = () => {
+      const remaining = readyAt - Date.now()
+      if (remaining > 0) timer = setTimeout(check, remaining)
+      else setSendReady(true)
+    }
+    check()
+    return () => clearTimeout(timer)
+  }, [formStartTime])
+
   // Modal slide-in animation
   useEffect(() => {
     if (isOpen) {
@@ -112,6 +129,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
       dismissReceipt(draft)
       setConsent(false)
       setFormStartTime(null)
+      setSendReady(false)
     }
     onClose()
   }, [draft, status, onClose])
@@ -267,6 +285,15 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
     }
   }
 
+  const clearWarning = draft.pendingClear && (
+    <p id="contact-clear-warning" aria-live="polite" style={{
+      color: 'var(--accent)', fontSize: '14px', lineHeight: 1.5, textAlign: 'center',
+      marginTop: 'var(--grid-unit)'
+    }}>
+      A saved copy may remain in this tab. Close the tab when you’re done.
+    </p>
+  )
+
   const storageNote = storageBlocked && (
     <p id="contact-storage" aria-live="polite" style={{
       color: 'var(--accent)', fontSize: '14px', lineHeight: 1.5, textAlign: 'center',
@@ -276,13 +303,15 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
     </p>
   )
 
-  const isFormValid =
+  const complete =
     name.trim().length >= 2 &&
     replyTo !== null &&
     subject.trim().length >= 2 &&
     message.trim().length >= 10 &&
     message.trim().length <= 1000 &&
     consent
+  const waiting = complete && !sendReady
+  const isFormValid = complete && sendReady
 
   return (
     <div
@@ -679,6 +708,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
             )}
           </div>
 
+          {!statusMessage && clearWarning}
           {storageBlocked && status !== 'error' && (
             <div style={{ marginBottom: 'var(--grid-2x)' }}>
               {storageNote}
@@ -724,7 +754,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
             type="submit"
             disabled={!isFormValid || status === 'loading' || status === 'success'}
             aria-describedby={status === 'error' ? 'contact-outcome' : storageBlocked ? 'contact-storage' : undefined}
-            aria-label={status === 'loading' ? 'Sending message' : status === 'success' ? 'Message sent successfully' : edited ? 'Send edited message' : mayHaveSent ? 'Try again to send message' : 'Send contact message'}
+            aria-label={waiting ? 'Please wait a moment before sending' : status === 'loading' ? 'Sending message' : status === 'success' ? 'Message sent successfully' : edited ? 'Send edited message' : mayHaveSent ? 'Try again to send message' : 'Send contact message'}
             style={{
               width: '100%',
               fontFamily: 'var(--font-body)',
@@ -774,7 +804,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
                 animation: 'spin var(--duration-normal) linear infinite'
               }} />
             )}
-            {status === 'loading' ? 'SENDING...' : status === 'success' ? '✓ SENT' : edited ? 'SEND EDITED MESSAGE' : mayHaveSent ? 'TRY AGAIN' : 'SEND MESSAGE'}
+            {waiting ? 'PLEASE WAIT…' : status === 'loading' ? 'SENDING...' : status === 'success' ? '✓ SENT' : edited ? 'SEND EDITED MESSAGE' : mayHaveSent ? 'TRY AGAIN' : 'SEND MESSAGE'}
           </button>
 
           {/* Status Message with ARIA Live Region */}
@@ -797,6 +827,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
                   ? ' We may already have your message. Trying again or emailing us could send a second copy.'
                   : ' Your draft is still here.')}
               </p>
+              {clearWarning}
               {storageNote}
               {status === 'error' && (
                 <DraftActions key={draftText} mailto={emailInstead} text={draftText} mayHaveSent={mayHaveSent} />

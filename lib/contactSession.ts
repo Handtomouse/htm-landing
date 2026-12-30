@@ -10,12 +10,13 @@ type Draft = Fields & {
   mayHaveSent: boolean
   edited: boolean
   storageBlocked: boolean
+  pendingClear: string
 }
 
 export const UNCONFIRMED = 'We couldn’t confirm delivery.'
 const empty: Draft = {
   name: '', email: '', subject: '', message: '', draftId: '',
-  status: 'idle', statusMessage: '', mayHaveSent: false, edited: false, storageBlocked: false,
+  status: 'idle', statusMessage: '', mayHaveSent: false, edited: false, storageBlocked: false, pendingClear: '',
 }
 
 // One client-side snapshot survives a Next route change. The server only reads
@@ -40,12 +41,39 @@ function newId() {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
 }
 
+// A saved draft can outlive a successful request if storage access changes.
+// Keep only the pending ID in memory. Don't clear a different draft ID.
+function clearSavedDraft(id: string) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('contactDraft') || 'null')
+    if (saved?.draftId === id) {
+      try {
+        sessionStorage.removeItem('contactDraft')
+      } catch {
+        // Some stores still allow replacing the value with an empty string.
+        sessionStorage.setItem('contactDraft', '')
+      }
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+function retryClear() {
+  if (!current.pendingClear || current.status === 'loading' || !clearSavedDraft(current.pendingClear)) return
+  current = { ...current, pendingClear: '' }
+  subscribers.forEach(listener => listener())
+}
+
 function update(next: Draft) {
+  let pendingClear = ''
   let storageBlocked = false
   try {
     if (next === empty || next.status === 'success') {
       lastAttempt = null
-      sessionStorage.removeItem('contactDraft')
+      const id = current.pendingClear || (current.status === 'success' ? '' : current.draftId)
+      if (id && !clearSavedDraft(id)) pendingClear = id
     } else {
       const { name, email, subject, message, draftId } = next
       // A full reload can interrupt a request. Never replay it on restoration.
@@ -56,9 +84,10 @@ function update(next: Draft) {
       }))
     }
   } catch {
-    storageBlocked = next !== empty && next.status !== 'success'
+    storageBlocked = true
+    pendingClear = current.pendingClear
   }
-  current = next.storageBlocked === storageBlocked ? next : { ...next, storageBlocked }
+  current = { ...next, storageBlocked, pendingClear }
   subscribers.forEach(listener => listener())
   return current
 }
@@ -91,7 +120,16 @@ function restore() {
 
 export function useContactDraft(open: boolean) {
   const draft = useSyncExternalStore(subscribe, () => current, () => empty)
-  useEffect(() => { if (open) restore() }, [open])
+  useEffect(() => {
+    if (open) restore()
+    retryClear()
+  }, [open])
+  useEffect(() => {
+    if (!draft.pendingClear || typeof window === 'undefined') return
+    const events = ['focus', 'pagehide', 'pageshow']
+    events.forEach(name => window.addEventListener(name, retryClear))
+    return () => events.forEach(name => window.removeEventListener(name, retryClear))
+  }, [draft.pendingClear])
   return draft
 }
 
