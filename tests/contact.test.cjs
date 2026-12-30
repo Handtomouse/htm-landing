@@ -425,3 +425,30 @@ test('a pending, uncertain or confirmed enquiry keeps its subject until Done', (
   d.dismissReceipt(d.read())
   assert.equal(d.visibleSubject(d.read(), 'Other'), 'Other')
 })
+
+test('project email starts neutral before the browser knows the active Work filter', () => {
+  const React = require('react')
+  const { renderToStaticMarkup } = require('react-dom/server')
+  const file = resolve(__dirname, '../app/work/components/StartProject.tsx')
+  const source = ts.transpileModule(readFileSync(file, 'utf8'), {
+    fileName: file,
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText
+  const api = {}
+  runInNewContext(source, {
+    exports: api,
+    require: name => name === '@/components/ContactModal' ? { default: () => null } : require(name),
+  })
+  const link = props => React.createElement(api.default, props)
+  const neutral = 'href="mailto:hello@handtomouse.org?subject=New%20project%20enquiry"'
+  for (const subject of ['Hospitality branding', 'Campaign & social', '', undefined]) {
+    const tree = React.createElement(api.ProjectEnquiry, null, link({ subject }))
+    const html = renderToStaticMarkup(tree)
+    assert.ok(html.includes(neutral))
+    assert.match(html, /aria-haspopup="dialog"/)
+  }
+  const direct = renderToStaticMarkup(link({ secondary: true }))
+  assert.ok(direct.includes(neutral))
+  assert.match(direct, /class="cta cta-secondary"/)
+  assert.doesNotMatch(direct, /aria-haspopup/)
+})

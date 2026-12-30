@@ -5,6 +5,7 @@
 // .next-grid, .next-card, .cta-row, .cta
 // CasePlayer (client) + NextPrevCard (server) + Testimonial + DeliverablesIndex are imported below.
 // Testimonial + DeliverablesIndex are Plan 05 stubs until overwritten.
+import StartProject from './StartProject';
 import CasePlayer from './CasePlayer';
 import NextPrevCard from './NextPrevCard';
 import Testimonial from './Testimonial';
@@ -264,10 +265,7 @@ export default function CaseDetail({ case: c, total, prevCase, nextCase }: CaseD
                 <span>See all {total} cases</span>
                 <span className="hand-pixel" aria-hidden="true"></span>
               </Link>
-              <a className="cta cta-secondary" href="mailto:hello@handtomouse.org?subject=New%20project%20enquiry">
-                <span>Start a project</span>
-                <span className="hand-pixel" aria-hidden="true"></span>
-              </a>
+              <StartProject secondary />
             </div>
           </div>
         </div>

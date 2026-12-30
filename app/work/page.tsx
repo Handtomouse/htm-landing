@@ -2,6 +2,7 @@
 // Gallery route: lists all 19 cases.
 // RENDER-01 + POLISH-04 (counter = cases.length, never hardcoded).
 // Per locked default #6: plain <img> tags (not next/image) for v1 visual fidelity.
+import StartProject from './components/StartProject';
 import { cases } from '@/lib/cases';
 import SectorFilter from './components/SectorFilter';
 import GalleryGrid from './components/GalleryGrid';
@@ -102,10 +103,7 @@ export default function WorkPage() {
       </SectorFilter>
       <section className="gallery-cta" aria-label="Start a project">
         <h2>Got a brand that needs building?</h2>
-        <a className="cta" href="mailto:hello@handtomouse.org?subject=New%20project%20enquiry">
-          <span>Start a project</span>
-          <span className="hand-pixel" aria-hidden="true"></span>
-        </a>
+        <StartProject />
       </section>
     </section>
   );
