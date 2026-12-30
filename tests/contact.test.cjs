@@ -239,3 +239,95 @@ test('invalid contact addresses never reach the provider or exhaust attempts', a
   assert.equal((await post(draft)).status, 200)
   assert.equal(calls.length, 1)
 })
+
+// Recreate the client module on reload, retaining only the tab's session storage.
+function draftSession(saved = new Map(), denied = false) {
+  const file = resolve(__dirname, '..', 'lib/contactSession.ts')
+  const source = ts.transpileModule(readFileSync(file, 'utf8'), {
+    fileName: file,
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  const api = {}
+  const access = () => {
+    if (denied) throw Error('Storage denied')
+    return saved
+  }
+  runInNewContext(source, {
+    exports: api, crypto: require('node:crypto').webcrypto,
+    sessionStorage: {
+      getItem: k => access().get(k) ?? null,
+      setItem: (k, v) => access().set(k, v),
+      removeItem: k => access().delete(k),
+    },
+    require(name) {
+      assert.equal(name, 'react')
+      return { useSyncExternalStore: (_, get) => get(), useEffect: fn => fn() }
+    },
+  }, { filename: file })
+  const read = () => api.useContactDraft(true)
+  read()
+  return { ...api, read, allowStorage() { denied = false } }
+}
+
+test('in-flight enquiry locks across remounts and ignores stale completions', () => {
+  const saved = new Map()
+  const d = draftSession(saved)
+  d.editDraft({ message: input.message })
+  const first = d.read()
+  const pending = d.startSend(first)
+  assert.equal(d.startSend(first), undefined)
+  assert.equal(d.startSend(d.read()), undefined)
+  d.editDraft({ message: 'Overwrite' })
+  assert.equal(d.read(), pending)
+  const restored = draftSession(saved).read()
+  assert.equal(restored.status, 'error')
+  assert.equal(restored.mayHaveSent, true)
+  assert.equal(restored.draftId, first.draftId)
+  d.finishSend(pending, 'uncertain', d.UNCONFIRMED)
+  const retry = d.startSend(d.read())
+  d.finishSend(pending, 'success', 'Late')
+  assert.equal(d.read(), retry)
+  d.finishSend(retry, 'success', 'Received')
+  assert.equal(d.read().status, 'success')
+  assert.equal(saved.size, 0)
+  d.dismissReceipt(d.read())
+  assert.equal(d.read().message, '')
+  d.editDraft({ message: input.message })
+  assert.notEqual(d.read().draftId, first.draftId)
+})
+
+test('editing an unconfirmed enquiry warns on material changes and after reload', () => {
+  const saved = new Map()
+  const d = draftSession(saved)
+  d.editDraft({ message: input.message })
+  d.finishSend(d.startSend(d.read()), 'uncertain', d.UNCONFIRMED)
+  d.editDraft({ message: 'Revised' })
+  assert.equal(d.read().edited, true)
+  d.editDraft({ message: ' ' + input.message + ' ' })
+  assert.equal(d.read().edited, false)
+  d.editDraft({ message: 'Revised' })
+  d.finishSend(d.startSend(d.read()), 'error', 'Retry refused')
+  const stored = JSON.parse(saved.get('contactDraft'))
+  assert.equal(stored.edited, true)
+  assert.equal(stored.mayHaveSent, true)
+  assert.equal(JSON.stringify(stored).includes(input.message), false)
+  const reloaded = draftSession(saved)
+  assert.equal(reloaded.read().edited, true)
+  assert.equal(reloaded.read().message, 'Revised')
+  reloaded.editDraft({ message: '' })
+  assert.equal(saved.size, 0)
+})
+
+test('blocked storage preserves the in-memory draft until saving resumes', () => {
+  const saved = new Map()
+  const d = draftSession(saved, true)
+  assert.equal(d.read().storageBlocked, false)
+  d.editDraft({ name: input.name })
+  assert.equal(d.read().storageBlocked, true)
+  assert.equal(d.read().name, input.name)
+  assert.equal(saved.size, 0)
+  d.allowStorage()
+  d.editDraft({ subject: input.subject })
+  assert.equal(d.read().storageBlocked, false)
+  assert.equal(draftSession(saved).read().name, input.name)
+})

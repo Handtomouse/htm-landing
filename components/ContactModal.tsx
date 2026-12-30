@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { contactEmail } from '@/lib/validation'
+import { dismissReceipt, editDraft, finishSend, startSend, UNCONFIRMED, useContactDraft } from '@/lib/contactSession'
 
 const CONTACT_ADDRESS = 'hello@handtomouse.org'
-const UNCONFIRMED = 'We couldn’t confirm delivery.'
 const NOT_SENT = 'Your message didn’t send.'
 const REQUEST_LIMIT_MS = 12000 // Allow time for the server’s 8s deadline and the response body.
 
@@ -14,21 +14,13 @@ interface ContactModalProps {
 }
 
 export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [subject, setSubject] = useState('')
-  const [message, setMessage] = useState('')
-  const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
-  const [statusMessage, setStatusMessage] = useState('')
-  const [mayHaveSent, setMayHaveSent] = useState(false)
-  const [draftLoaded, setDraftLoaded] = useState(false)
-  const [charCount, setCharCount] = useState(0)
+  const draft = useContactDraft(isOpen)
+  const { name, email, subject, message, status, statusMessage, mayHaveSent, edited, storageBlocked } = draft
+  const charCount = message.length
   const [formStartTime, setFormStartTime] = useState<number | null>(null)
   const [isMobile, setIsMobile] = useState(false)
   const [isAnimating, setIsAnimating] = useState(false)
   const [viewportHeight, setViewportHeight] = useState('100dvh')
-  const submitting = useRef(false)
-  const draftId = useRef<string | null>(null)
   const [consent, setConsent] = useState(false)
   const statusRef = useRef<HTMLDivElement>(null)
 
@@ -117,19 +109,12 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
   // Dismissing a pending request must not discard a later confirmation.
   const dismiss = useCallback(() => {
     if (status === 'success') {
-      submitting.current = false
-      setName('')
-      setEmail('')
-      setSubject('')
-      setMessage('')
-      setCharCount(0)
+      dismissReceipt(draft)
       setConsent(false)
-      setStatus('idle')
-      setStatusMessage('')
       setFormStartTime(null)
     }
     onClose()
-  }, [status, onClose])
+  }, [draft, status, onClose])
 
   // ESC key handler for modal close
   useEffect(() => {
@@ -207,73 +192,10 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
     }
   }, [isOpen, statusMessage])
 
-  // Keep a random identity with the existing tab-local draft. It also works
-  // in memory when storage is blocked. The server distinguishes edits.
-  function currentDraftId() {
-    if (!draftId.current) {
-      const bytes = crypto.getRandomValues(new Uint8Array(16))
-      draftId.current = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
-    }
-    return draftId.current
-  }
-
-  // Wait until restoration finishes before persisting a deliberately empty form.
-  useEffect(() => {
-    if (!isOpen || draftLoaded) return
-    try {
-      const saved = sessionStorage.getItem('contactDraft')
-      if (saved) {
-        const draft = JSON.parse(saved)
-        if (typeof draft?.draftId === 'string' && /^[a-f0-9]{32}$/.test(draft.draftId)) {
-          draftId.current = draft.draftId
-          if (draft.mayHaveSent === true) {
-            setMayHaveSent(true)
-            setStatus('error')
-            setStatusMessage(UNCONFIRMED)
-          }
-        }
-        if (typeof draft?.name === 'string') setName(draft.name)
-        if (typeof draft?.email === 'string') setEmail(draft.email)
-        if (typeof draft?.subject === 'string') setSubject(draft.subject)
-        if (typeof draft?.message === 'string') {
-          setMessage(draft.message)
-          setCharCount(draft.message.length)
-        }
-      }
-    } catch {
-      // A missing or unreadable draft must not block a new enquiry.
-    }
-    setDraftLoaded(true)
-  }, [isOpen, draftLoaded])
-
-  useEffect(() => {
-    if (!draftLoaded || status === 'success' || (!isOpen && status !== 'error')) return
-    try {
-      if (name || email || subject || message) {
-        sessionStorage.setItem('contactDraft', JSON.stringify({
-          name, email, subject, message, draftId: currentDraftId(),
-          // A reload while waiting can also lose the response.
-          ...((mayHaveSent || status === 'loading') ? { mayHaveSent: true } : {}),
-        }))
-      } else {
-        draftId.current = null
-        if (mayHaveSent) {
-          setMayHaveSent(false)
-          setStatus('idle')
-          setStatusMessage('')
-        }
-        sessionStorage.removeItem('contactDraft')
-      }
-    } catch {
-      // Storage can be blocked. Keep the editable draft in this component.
-    }
-  }, [name, email, subject, message, isOpen, status, draftLoaded, mayHaveSent])
-
   const handleMessageChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const text = e.target.value
     if (text.length <= 1000) {
-      setMessage(text)
-      setCharCount(text.length)
+      editDraft({ message: text })
       if (text.length >= 10) {
         setErrors(prev => ({ ...prev, message: '' }))
       }
@@ -283,11 +205,9 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
   // A lost response can follow an accepted send. Never replay the POST automatically.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!isFormValid || !replyTo || submitting.current) return
-
-    submitting.current = true
-    setStatus('loading')
-    setStatusMessage('')
+    if (!isFormValid || !replyTo) return
+    const pending = startSend(draft)
+    if (!pending) return
     const controller = new AbortController()
     const deadline = setTimeout(() => controller.abort(), REQUEST_LIMIT_MS)
 
@@ -300,7 +220,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          draftId: currentDraftId(),
+          draftId: pending.draftId,
           name: name.trim(),
           email: replyTo,
           subject: subject.trim(),
@@ -313,36 +233,25 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
 
       const data = await response.json()
       if (response.ok && data?.success === true) {
-        draftId.current = null
-        setMayHaveSent(false)
-        setStatus('success')
-        setStatusMessage(typeof data.message === 'string' && data.message.trim()
+        finishSend(pending, 'success', typeof data.message === 'string' && data.message.trim()
           ? data.message
           : "Thanks! We'll get back to you soon.")
-        try {
-          sessionStorage.removeItem('contactDraft')
-        } catch {
-          // Storage errors cannot turn a confirmed send into a failed one.
-        }
         return
       }
       // A 502 can mean a refusal or a lost response. Treat unknown replies cautiously.
       const refused = !response.ok && typeof data?.error === 'string' && data.error.trim() &&
         (response.status === 400 || response.status === 429 || data.error === NOT_SENT)
       if (refused) {
-        setStatusMessage(mayHaveSent && data.error === NOT_SENT ? 'This retry didn’t go through.' : data.error)
+        const reason = mayHaveSent && data.error === NOT_SENT ? 'This retry didn’t go through.' : data.error
+        finishSend(pending, 'error', reason)
       } else {
-        setMayHaveSent(true)
-        setStatusMessage(UNCONFIRMED)
+        finishSend(pending, 'uncertain', UNCONFIRMED)
       }
     } catch {
-      setMayHaveSent(true)
-      setStatusMessage(UNCONFIRMED)
+      finishSend(pending, 'uncertain', UNCONFIRMED)
     } finally {
       clearTimeout(deadline)
     }
-    submitting.current = false
-    setStatus('error')
   }
 
   if (!isOpen) return null
@@ -357,6 +266,15 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
       // A partial Unicode character should never prevent access to the address.
     }
   }
+
+  const storageNote = storageBlocked && (
+    <p id="contact-storage" aria-live="polite" style={{
+      color: 'var(--accent)', fontSize: '14px', lineHeight: 1.5, textAlign: 'center',
+      marginTop: 'var(--grid-unit)'
+    }}>
+      This browser can’t save your latest changes. Copy your draft before reloading or leaving.
+    </p>
+  )
 
   const isFormValid =
     name.trim().length >= 2 &&
@@ -498,7 +416,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
               type="text"
               value={name}
               onChange={(e) => {
-                setName(e.target.value)
+                editDraft({ name: e.target.value })
                 if (e.target.value.trim().length >= 2) {
                   setErrors(prev => ({ ...prev, name: '' }))
                 }
@@ -568,7 +486,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
               type="email"
               value={email}
               onChange={(e) => {
-                setEmail(e.target.value)
+                editDraft({ email: e.target.value })
                 const error = validateEmail(e.target.value)
                 setErrors(prev => ({ ...prev, email: error }))
               }}
@@ -634,7 +552,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
               type="text"
               value={subject}
               onChange={(e) => {
-                setSubject(e.target.value)
+                editDraft({ subject: e.target.value })
                 if (e.target.value.trim().length >= 2) {
                   setErrors(prev => ({ ...prev, subject: '' }))
                 }
@@ -761,6 +679,13 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
             )}
           </div>
 
+          {storageBlocked && status !== 'error' && (
+            <div style={{ marginBottom: 'var(--grid-2x)' }}>
+              {storageNote}
+              <DraftActions key={draftText} text={draftText} />
+            </div>
+          )}
+
           {/* GDPR Consent Checkbox */}
           <div style={{ marginBottom: 'var(--grid-2x)' }}>
             <label style={{
@@ -798,7 +723,8 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
             ref={lastFocusableRef}
             type="submit"
             disabled={!isFormValid || status === 'loading' || status === 'success'}
-            aria-label={status === 'loading' ? 'Sending message' : status === 'success' ? 'Message sent successfully' : mayHaveSent ? 'Try again to send message' : 'Send contact message'}
+            aria-describedby={status === 'error' ? 'contact-outcome' : storageBlocked ? 'contact-storage' : undefined}
+            aria-label={status === 'loading' ? 'Sending message' : status === 'success' ? 'Message sent successfully' : edited ? 'Send edited message' : mayHaveSent ? 'Try again to send message' : 'Send contact message'}
             style={{
               width: '100%',
               fontFamily: 'var(--font-body)',
@@ -848,14 +774,14 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
                 animation: 'spin var(--duration-normal) linear infinite'
               }} />
             )}
-            {status === 'loading' ? 'SENDING...' : status === 'success' ? '✓ SENT' : mayHaveSent ? 'TRY AGAIN' : 'SEND MESSAGE'}
+            {status === 'loading' ? 'SENDING...' : status === 'success' ? '✓ SENT' : edited ? 'SEND EDITED MESSAGE' : mayHaveSent ? 'TRY AGAIN' : 'SEND MESSAGE'}
           </button>
 
           {/* Status Message with ARIA Live Region */}
           {statusMessage && (
             <div ref={statusRef} tabIndex={-1} role="status" aria-live="polite" aria-atomic="true"
               style={{ scrollMarginBlockEnd: status === 'success' ? '48px' : undefined }}>
-              <p
+              <p id="contact-outcome"
                 style={{
                   fontFamily: 'var(--font-body)',
                   fontSize: 'clamp(14px, 2.5vw, 16px)',
@@ -865,10 +791,13 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
                 }}
               >
                 {statusMessage}
-                {status === 'error' && (mayHaveSent
+                {status === 'error' && (edited
+                  ? ' We may already have your earlier message. Sending an edited version creates a new enquiry.'
+                  : mayHaveSent
                   ? ' We may already have your message. Trying again or emailing us could send a second copy.'
                   : ' Your draft is still here.')}
               </p>
+              {storageNote}
               {status === 'error' && (
                 <DraftActions key={draftText} mailto={emailInstead} text={draftText} mayHaveSent={mayHaveSent} />
               )}
@@ -923,7 +852,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
 }
 
 // Remount on edits so a delayed clipboard result never describes a newer draft.
-function DraftActions({ mailto, text, mayHaveSent }: { mailto: string; text: string; mayHaveSent: boolean }) {
+function DraftActions({ mailto, text, mayHaveSent }: { mailto?: string; text: string; mayHaveSent?: boolean }) {
   const [state, setState] = useState<'idle' | 'copying' | 'copied' | 'manual'>('idle')
   const manual = useRef<HTMLTextAreaElement>(null)
 
@@ -948,8 +877,8 @@ function DraftActions({ mailto, text, mayHaveSent }: { mailto: string; text: str
   return (
     <>
       <div className="draft-actions">
-        <a href={mailto}>{!mailto.includes('?') ? CONTACT_ADDRESS : mayHaveSent ? 'Open email draft' : 'Email this draft instead'}</a>
-        <button type="button" onClick={copyDraft} disabled={state === 'copying'}>
+        {mailto && <a href={mailto}>{!mailto.includes('?') ? CONTACT_ADDRESS : mayHaveSent ? 'Open email draft' : 'Email this draft instead'}</a>}
+        <button type="button" aria-live="polite" onClick={copyDraft} disabled={state === 'copying'}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
             {state === 'copied'
               ? <path d="m2 8 4 4 8-8" />

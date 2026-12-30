@@ -64,7 +64,7 @@ export default function Privacy() {
           </h1>
 
           <p className="text-sm text-gray-400 mb-12">
-            Last updated: January 2025
+            Last updated: 30 December 2026
           </p>
 
           <div className="space-y-8 text-[var(--muted)] leading-relaxed">
@@ -110,6 +110,13 @@ export default function Privacy() {
               <h2 className="text-2xl font-semibold mb-4 text-white" style={{ fontFamily: 'var(--font-heading)' }}>
                 Data Storage & Security
               </h2>
+              <p className="mb-4">
+                As you type, we try to save your name, email address, subject, message, a draft ID and
+                the status of your enquiry in this tab’s session storage. This lets you return to your
+                draft without sending it. We clear the saved draft when we confirm your submission or
+                you empty all four fields. If your browser blocks storage, copy your draft before
+                reloading or leaving.
+              </p>
               <p>
                 Your data is transmitted securely via HTTPS. Contact form submissions are processed through Resend
                 (our email service provider) and delivered to our inbox. We do not store your personal data in

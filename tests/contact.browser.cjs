@@ -349,6 +349,12 @@ async function run() {
       '--use-mock-keychain','--host-resolver-rules=MAP * ~NOTFOUND','--no-proxy-server','--disk-cache-dir='+path.join(scratch,'cache')],
   })
   try {
+    const isolated = await browser.newPage()
+    try {
+      await isolated.setOfflineMode(true)
+      const checks = await require('./contact.recovery.cjs').run(isolated)
+      console.log('PASS recovery, edits and blocked storage',checks.map(c=>c.viewport))
+    } finally { await isolated.close() }
     await start(browser,390,844)
     await home()
     await fill()
