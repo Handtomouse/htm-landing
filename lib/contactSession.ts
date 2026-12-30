@@ -11,6 +11,7 @@ type Draft = Fields & {
   edited: boolean
   storageBlocked: boolean
   pendingClear: string
+  subjectCleared?: boolean
 }
 
 export const UNCONFIRMED = 'We couldn’t confirm delivery.'
@@ -70,7 +71,7 @@ function update(next: Draft) {
   let pendingClear = ''
   let storageBlocked = false
   try {
-    if (next === empty || next.status === 'success') {
+    if (!next.draftId || next.status === 'success') {
       lastAttempt = null
       const id = current.pendingClear || (current.status === 'success' ? '' : current.draftId)
       if (id && !clearSavedDraft(id)) pendingClear = id
@@ -133,16 +134,21 @@ export function useContactDraft(open: boolean) {
   return draft
 }
 
-export function editDraft(fields: Partial<Fields>) {
+// A suggestion is display-only until the first edit. A saved blank is deliberate.
+export function visibleSubject(draft: Draft, suggestion = '') {
+  return draft.draftId || draft.subjectCleared ? draft.subject : suggestion
+}
+
+export function editDraft(fields: Partial<Fields>, suggestion = '') {
   if (current.status === 'loading' || current.status === 'success') return
-  const next = { ...current, ...fields }
+  const next = { ...current, subject: visibleSubject(current, suggestion), ...fields }
   if (next.name || next.email || next.subject || next.message) {
     next.draftId ||= newId()
     // If a reload retained the edited flag, the earlier text is unavailable.
     next.edited = next.mayHaveSent && submittedFields(next) !== lastAttempt
     update(next)
   } else {
-    update(empty)
+    update({ ...empty, subjectCleared: true })
   }
 }
 

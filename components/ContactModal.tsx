@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { contactEmail } from '@/lib/validation'
-import { dismissReceipt, editDraft, finishSend, startSend, UNCONFIRMED, useContactDraft } from '@/lib/contactSession'
+import { dismissReceipt, editDraft, finishSend, startSend, UNCONFIRMED, useContactDraft, visibleSubject } from '@/lib/contactSession'
 
 const CONTACT_ADDRESS = 'hello@handtomouse.org'
 const NOT_SENT = 'Your message didn’t send.'
@@ -12,11 +12,13 @@ const REQUEST_LIMIT_MS = 12000 // Allow time for the server’s 8s deadline and 
 interface ContactModalProps {
   isOpen: boolean
   onClose: () => void
+  suggestedSubject?: string
 }
 
-export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
+export default function ContactModal({ isOpen, onClose, suggestedSubject = '' }: ContactModalProps) {
   const draft = useContactDraft(isOpen)
-  const { name, email, subject, message, status, statusMessage, mayHaveSent, edited, storageBlocked } = draft
+  const subject = visibleSubject(draft, suggestedSubject)
+  const { name, email, message, status, statusMessage, mayHaveSent, edited, storageBlocked } = draft
   const charCount = message.length
   const [formStartTime, setFormStartTime] = useState<number | null>(null)
   const [sendReady, setSendReady] = useState(false)
@@ -213,7 +215,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
   const handleMessageChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const text = e.target.value
     if (text.length <= 1000) {
-      editDraft({ message: text })
+      editDraft({ message: text }, suggestedSubject)
       if (text.length >= 10) {
         setErrors(prev => ({ ...prev, message: '' }))
       }
@@ -445,7 +447,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
               type="text"
               value={name}
               onChange={(e) => {
-                editDraft({ name: e.target.value })
+                editDraft({ name: e.target.value }, suggestedSubject)
                 if (e.target.value.trim().length >= 2) {
                   setErrors(prev => ({ ...prev, name: '' }))
                 }
@@ -515,7 +517,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
               type="email"
               value={email}
               onChange={(e) => {
-                editDraft({ email: e.target.value })
+                editDraft({ email: e.target.value }, suggestedSubject)
                 const error = validateEmail(e.target.value)
                 setErrors(prev => ({ ...prev, email: error }))
               }}
@@ -581,7 +583,7 @@ export default function ContactModal({ isOpen, onClose }: ContactModalProps) {
               type="text"
               value={subject}
               onChange={(e) => {
-                editDraft({ subject: e.target.value })
+                editDraft({ subject: e.target.value }, suggestedSubject)
                 if (e.target.value.trim().length >= 2) {
                   setErrors(prev => ({ ...prev, subject: '' }))
                 }

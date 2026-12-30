@@ -26,7 +26,7 @@ function payload(src,base,globals){
  A.doesNotMatch(css,/@import|url\(|<\/style/i)
  return {css,code,sizes}
 }
-async function runCase(pack,width,height){
+async function runCase(pack,width,height,awaitActivation=false){
  if(location.href!=='about:blank')throw Error('An empty, isolated test tab is required.')
  const key=crypto.getRandomValues(new Uint32Array(3)).join('-')
  const frame=document.createElement('iframe')
@@ -35,7 +35,9 @@ async function runCase(pack,width,height){
  frame.setAttribute('sandbox','allow-scripts')
  frame.style.cssText='border:none;position:absolute;left:0;top:0;width:'+width+'px;height:'+height+'px'
  const tag=JSON.stringify(key)
- const end=';exercise(modules,'+JSON.stringify({width,height})+').then(value=>parent.postMessage({tag:'+tag+',value},"*"),e=>parent.postMessage({tag:'+tag+',error:String(e.stack||e).slice(0,650)},"*"));'
+ const exerciseCode=';exercise(modules,'+JSON.stringify({width,height})+').then(value=>parent.postMessage({tag:'+tag+',value},"*"),e=>parent.postMessage({tag:'+tag+',error:String(e.stack||e).slice(0,650)},"*"));'
+ // An opaque sandbox needs a browser gesture before it can move focus.
+ const end=awaitActivation?';window.runContactChecks=()=>{'+exerciseCode+'}':exerciseCode
  const before='window.onerror=function(m,s,l){parent.postMessage({tag:'+tag+',error:String(m)+" line "+l},"*")};'
  const doc='<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; form-action \'none\'; connect-src \'none\'; base-uri \'none\'"><style>'+pack.css+'</style><body><main id="test"></main><script>'+before+'</script><script>'+(pack.code+end).replace(/<\/script/gi,'<\\/script')+'</script>'
  return new Promise((resolve,reject)=>{
@@ -56,7 +58,17 @@ function sourcePack(){
 async function run(page,pack=sourcePack()){
  A.equal(page.url(),'about:blank')
  const results=[]
- for(const [w,h] of pack.sizes)results.push(await page.evaluate(runCase,pack,w,h))
+ for(const [w,h] of pack.sizes){
+  const ready=page.waitForFrame(f=>f.parentFrame()===page.mainFrame()&&f.url()==='about:srcdoc',{timeout:8000})
+  const [result]=await Promise.all([
+   page.evaluate(runCase,pack,w,h,true),
+   ready.then(async frame=>{
+    await frame.waitForFunction(()=>typeof window.runContactChecks==='function',{timeout:8000})
+    await frame.evaluate(()=>{window.runContactChecks()})
+   }),
+  ])
+  results.push(result)
+ }
  for(const r of results){A.equal(r.requests,8);A.equal(r.checks.length,3)}
  return results
 }

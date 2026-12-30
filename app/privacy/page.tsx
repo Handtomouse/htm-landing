@@ -113,9 +113,10 @@ export default function Privacy() {
               <p className="mb-4">
                 As you type, we try to save your name, email address, subject, message, a draft ID and
                 the status of your enquiry in this tab’s session storage. This lets you return to your
-                draft without sending it. We clear the saved draft when we confirm your submission or
-                you empty all four fields. If your browser blocks storage, copy your draft before
-                reloading or leaving.
+                draft without sending it. We try to clear the saved draft when we confirm your submission or
+                you empty all four fields. If your browser blocks access, a saved copy may remain
+                and your latest changes may be lost. Copy any text you need before leaving.
+                If the form warns that a saved copy may remain, close the tab when you’re done.
               </p>
               <p>
                 Your data is transmitted securely via HTTPS. Contact form submissions are processed through Resend
